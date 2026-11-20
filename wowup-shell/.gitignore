@@ -6,3 +6,4 @@
 /release-ow
 .env
 electron-build/code_signer
+/release-jmd

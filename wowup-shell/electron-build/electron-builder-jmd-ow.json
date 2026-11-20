@@ -1,0 +1,44 @@
+{
+  "productName": "WowUp-CF",
+  "appId": "io.wowupcf.jliddev",
+  "directories": {
+    "output": "release-jmd/"
+  },
+  "generateUpdatesFilesForAllChannels": true,
+  "publish": null,
+  "nodeGypRebuild": true,
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true
+  },
+  "files": ["dist/**/*.js", "build/Release/*.node"],
+  "extraResources": [
+    {
+      "from": "../wowup-electron/app-build/packed/bundle",
+      "to": "bundle"
+    },
+    {
+      "from": "../wowup-electron/app-build/packed/bundle-manifest.json",
+      "to": "bundle-manifest.json"
+    }
+  ],
+  "overwolf": {
+    "requireSigning": false,
+    "disableAdOptimization": true
+  },
+  "mac": {
+    "icon": "electron-build/icon.icns",
+    "category": "public.app-category.utilities",
+    "identity": "-",
+    "hardenedRuntime": false,
+    "target": [
+      {
+        "target": "dmg",
+        "arch": ["arm64", "x64"]
+      }
+    ]
+  }
+}

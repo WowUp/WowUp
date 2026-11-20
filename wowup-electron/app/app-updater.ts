@@ -30,6 +30,9 @@ function getBundleChannel(channel: WowUpReleaseChannelType): string {
 
 // Two updaters: electron-updater replaces the signed shell (installer releases), and the shell's own updater
 // downloads newer app bundles, which load on the next start. See SHELL_BUNDLE_PLAN.md.
+/** Local-only JM Dimensions branch: app updates from the official WowUp releases are off. */
+const JMD_LOCAL_BUILD = true;
+
 class AppUpdater {
   private _win: BrowserWindow;
   private _bundleUpdate: BundleUpdateEvent | undefined;
@@ -45,6 +48,13 @@ class AppUpdater {
   }
 
   public async checkForUpdates(): Promise<void> {
+    // Local JM Dimensions build: never replace it with an official WowUp release. New WowUp versions come
+    // from merging develop into this branch and building again.
+    if (JMD_LOCAL_BUILD) {
+      log.info("checkForUpdates: app updates are off in the local JM Dimensions build");
+      return;
+    }
+
     try {
       const result = await autoUpdater.checkForUpdates();
       log.info(`checkForUpdates`, result);
