@@ -13,8 +13,7 @@ import { WagoAdService } from "../../../services/ads/wago-ad.service";
 import { SessionService } from "../../../services/session/session.service";
 import { WarcraftInstallationService } from "../../../services/warcraft/warcraft-installation.service";
 
-/** C = "library" (light, top bar), B = "control" (dark, icon rail). */
-export type JmdShellVariant = "library" | "control";
+import { JmdShellVariant } from "../../../services/jmd/jmd-layout.service";
 
 interface JmdNavItem {
   tabIndex: number;

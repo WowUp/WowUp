@@ -391,6 +391,19 @@
     },
     "TRUST_DOMAIN_CHECKBOX": "Trust this domain and do not ask me in the future"
   },
+  "JMD": {
+    "ADDON_DETAILS": "Details",
+    "AUTO_UPDATE_OFF": "Off",
+    "AUTO_UPDATE_ON": "On",
+    "CHANNEL": "Channel",
+    "DOWNLOADS": "Downloads",
+    "INSTALLED_VERSION": "Installed",
+    "PANE_EMPTY": "Select an addon to see its details",
+    "STAT_AUTO_UPDATE": "Auto update",
+    "STAT_IGNORED": "Ignored",
+    "STAT_INSTALLED": "Installed",
+    "STAT_UPDATES": "Updates ready"
+  },
   "PAGES": {
     "ABOUT": {
       "ATTRIBUTIONS_TITLE": "Attributions",

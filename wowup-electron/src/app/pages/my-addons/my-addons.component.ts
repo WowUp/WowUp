@@ -64,6 +64,7 @@ import { WarcraftInstallationService } from "../../services/warcraft/warcraft-in
 import { WarcraftService } from "../../services/warcraft/warcraft.service";
 import { WowUpAddonService } from "../../services/wowup/wowup-addon.service";
 import { WowUpService } from "../../services/wowup/wowup.service";
+import { JmdLayoutService } from "../../services/jmd/jmd-layout.service";
 import * as AddonUtils from "../../utils/addon.utils";
 import { stringIncludes } from "../../utils/string.utils";
 import { SortOrder } from "../../models/wowup/sort-order";
@@ -189,6 +190,26 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
 
   // Grid
   public rowDataG: any[] = [];
+
+  // Local JM Dimensions layout: a detail pane for the selected addon and (in B) stat tiles.
+  public readonly jmdVariant$ = this._jmdLayoutService.variant$;
+  public jmdSelectedId: string | null = null;
+  private _jmdRows: AddonViewModel[] = [];
+
+  public get jmdSelected(): AddonViewModel | undefined {
+    return this.jmdSelectedId ? this._jmdRows.find((row) => row.addon?.id === this.jmdSelectedId) : undefined;
+  }
+
+  public get jmdStats(): { installed: number; updates: number; ignored: number; autoUpdate: number } {
+    const rows = this._jmdRows;
+    return {
+      installed: rows.length,
+      updates: rows.filter((row) => !row.isIgnored && row.addon !== undefined && AddonUtils.needsUpdate(row.addon))
+        .length,
+      ignored: rows.filter((row) => row.isIgnored).length,
+      autoUpdate: rows.filter((row) => row.addon?.autoUpdateEnabled === true).length,
+    };
+  }
   public columnDefs$ = new BehaviorSubject<ColDef[]>([]);
   public gridApi!: GridApi;
   public gridColumnApi!: ColumnApi;
@@ -275,6 +296,7 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     public wowUpService: WowUpService,
     public warcraftInstallationService: WarcraftInstallationService,
     public relativeDurationPipe: RelativeDurationPipe,
+    private _jmdLayoutService: JmdLayoutService,
   ) {
     this.overlayNoRowsTemplate = `<span class="text-1 mat-h1">${
       _translateService.instant("COMMON.SEARCH.NO_ADDONS") as string
@@ -451,6 +473,7 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
       .pipe(
         tap((data) => {
           this.gridApi.setRowData(data);
+          this._jmdRows = data;
           this.setPageContextText();
         }),
         debounceTime(200),
@@ -903,6 +926,13 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     } else {
       this._lastSelectionState = [...selectedNodes];
     }
+
+    const selected = event.api.getSelectedNodes();
+    this.jmdSelectedId = selected.length === 1 ? (selected[0].data as AddonViewModel).addon?.id ?? null : null;
+  }
+
+  public openAddonDetails(listItem: AddonViewModel): void {
+    this._dialogFactory.getAddonDetailsDialog(listItem);
   }
 
   public onRowDoubleClicked(evt: RowDoubleClickedEvent): void {
@@ -1064,10 +1094,15 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     if (tableElem) {
       return;
     }
+    // Clicks in the JM Dimensions detail pane keep the selection.
+    if (ePath.some((tag) => tag.classList?.contains("jmd-addon-pane"))) {
+      return;
+    }
 
     evt.stopPropagation();
     evt.preventDefault();
     this._lastSelectionState = [];
+    this.jmdSelectedId = null;
     this.gridApi?.deselectAll();
   }
 

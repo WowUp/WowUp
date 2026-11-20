@@ -47,6 +47,7 @@ import { SnackbarService } from "../../services/snackbar/snackbar.service";
 import { WarcraftInstallationService } from "../../services/warcraft/warcraft-installation.service";
 import { WarcraftService } from "../../services/warcraft/warcraft.service";
 import { WowUpService } from "../../services/wowup/wowup.service";
+import { JmdLayoutService } from "../../services/jmd/jmd-layout.service";
 import { getEnumKeys } from "wowup-lib-core";
 import { camelToSnakeCase } from "../../utils/string.utils";
 
@@ -75,6 +76,10 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
   private _isSelectedTab = false;
   private _lazyLoaded = false;
   private _rowDataSrc = new BehaviorSubject<GetAddonListItem[]>([]);
+
+  // Local JM Dimensions layout: a detail pane for the selected search result.
+  public readonly jmdVariant$ = this._jmdLayoutService.variant$;
+  public jmdSelected: GetAddonListItem | null = null;
   private _lastSelectionState: IRowNode[] = [];
   private _selectedAddonCategory: CategoryItem | undefined;
 
@@ -199,6 +204,7 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
     public warcraftInstallationService: WarcraftInstallationService,
     public relativeDurationPipe: RelativeDurationPipe,
     public downloadCountPipe: DownloadCountPipe,
+    private _jmdLayoutService: JmdLayoutService,
   ) {
     this.overlayNoRowsTemplate = `<span class="text-1 mat-h1">${
       _translateService.instant("COMMON.SEARCH.NO_ADDONS") as string
@@ -263,11 +269,31 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
     if (tableElem) {
       return;
     }
+    // Clicks in the JM Dimensions detail pane keep the selection.
+    if (ePath.some((tag) => tag.classList?.contains("jmd-addon-pane"))) {
+      return;
+    }
 
     evt.stopPropagation();
     evt.preventDefault();
     this._lastSelectionState = [];
+    this.jmdSelected = null;
     this.gridApi?.deselectAll();
+  }
+
+  /** Provider summaries can be HTML; the pane shows them as plain text. */
+  public jmdPlainText(html: string | undefined): string {
+    return (html ?? "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  public openJmdDetails(item: GetAddonListItem): void {
+    const channel = this.defaultAddonChannel;
+    if (channel !== undefined) {
+      this.openDetailDialog(item.searchResult, channel);
+    }
   }
 
   public onRowClicked(event: RowClickedEvent): void {
@@ -284,6 +310,9 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
     } else {
       this._lastSelectionState = [...selectedNodes];
     }
+
+    const selected = event.api.getSelectedNodes();
+    this.jmdSelected = selected.length === 1 ? (selected[0].data as GetAddonListItem) : null;
   }
 
   public onRowDoubleClicked(evt: RowDoubleClickedEvent): void {

@@ -88,26 +88,97 @@
     <h1>{{ "COMMON.SEARCH.NO_ADDONS" | translate }}</h1>
   </div>
 
-  <ag-grid-angular
-    class="wu-ag-table ag-theme-material"
-    [hidden]="hideGrid$ | async"
-    [rowData]="rowDataG"
-    [columnDefs]="columnDefs$ | async"
-    [rowSelection]="'multiple'"
-    [getRowId]="getRowNodeId"
-    [rowHeight]="63"
-    [rowClassRules]="rowClassRules"
-    [suppressMultiSort]="true"
-    [overlayNoRowsTemplate]="overlayNoRowsTemplate"
-    (gridReady)="onGridReady($event)"
-    (rowDoubleClicked)="onRowDoubleClicked($event)"
-    (rowClicked)="onRowClicked($event)"
-    (sortChanged)="onSortChanged($event)"
-    (cellContextMenu)="onCellContext($event)"
-    (keydown)="handleKeyboardEvent($event)"
-    (firstDataRendered)="onFirstDataRendered()"
-  >
-  </ag-grid-angular>
+  <!-- Local JM Dimensions layout (B): stat tiles -->
+  <div *ngIf="(jmdVariant$ | async) === 'control' && (hideGrid$ | async) === false" class="jmd-stats">
+    <ng-container *ngIf="jmdStats as stats">
+      <div class="jmd-stat">
+        <span class="jmd-stat-label">{{ "JMD.STAT_INSTALLED" | translate }}</span>
+        <span class="jmd-stat-value">{{ stats.installed }}</span>
+      </div>
+      <div class="jmd-stat jmd-stat--highlight">
+        <span class="jmd-stat-label">{{ "JMD.STAT_UPDATES" | translate }}</span>
+        <span class="jmd-stat-value">{{ stats.updates }}</span>
+      </div>
+      <div class="jmd-stat">
+        <span class="jmd-stat-label">{{ "JMD.STAT_IGNORED" | translate }}</span>
+        <span class="jmd-stat-value">{{ stats.ignored }}</span>
+      </div>
+      <div class="jmd-stat">
+        <span class="jmd-stat-label">{{ "JMD.STAT_AUTO_UPDATE" | translate }}</span>
+        <span class="jmd-stat-value">{{ stats.autoUpdate }}</span>
+      </div>
+    </ng-container>
+  </div>
+
+  <!-- In the classic layout this wrapper is display: contents, so nothing changes there. -->
+  <div class="jmd-split" [class.jmd-split--on]="(jmdVariant$ | async) !== null">
+    <ag-grid-angular
+      class="wu-ag-table ag-theme-material"
+      [hidden]="hideGrid$ | async"
+      [rowData]="rowDataG"
+      [columnDefs]="columnDefs$ | async"
+      [rowSelection]="'multiple'"
+      [getRowId]="getRowNodeId"
+      [rowHeight]="63"
+      [rowClassRules]="rowClassRules"
+      [suppressMultiSort]="true"
+      [overlayNoRowsTemplate]="overlayNoRowsTemplate"
+      (gridReady)="onGridReady($event)"
+      (rowDoubleClicked)="onRowDoubleClicked($event)"
+      (rowClicked)="onRowClicked($event)"
+      (sortChanged)="onSortChanged($event)"
+      (cellContextMenu)="onCellContext($event)"
+      (keydown)="handleKeyboardEvent($event)"
+      (firstDataRendered)="onFirstDataRendered()"
+    >
+    </ag-grid-angular>
+
+    <!-- Local JM Dimensions layout: detail pane for the selected addon -->
+    <aside *ngIf="(jmdVariant$ | async) !== null && (hideGrid$ | async) === false" class="jmd-addon-pane">
+      <ng-container *ngIf="jmdSelected as item; else jmdPaneEmpty">
+        <div class="jmd-pane-head">
+          <app-addon-thumbnail
+            [url]="item.addon?.thumbnailUrl ?? ''"
+            [name]="item.name"
+            [size]="64"
+          ></app-addon-thumbnail>
+          <div class="jmd-pane-title">
+            <h3>{{ item.name }}</h3>
+            <div class="jmd-pane-sub">{{ item.author }} · {{ item.providerName }}</div>
+          </div>
+        </div>
+        <div class="jmd-pane-rule"></div>
+        <dl class="jmd-pane-facts">
+          <dt>{{ "JMD.INSTALLED_VERSION" | translate }}</dt>
+          <dd>{{ item.addon?.installedVersion }}</dd>
+          <dt>{{ "PAGES.MY_ADDONS.TABLE.LATEST_VERSION_COLUMN_HEADER" | translate }}</dt>
+          <dd>{{ item.latestVersion }}</dd>
+          <dt>{{ "PAGES.MY_ADDONS.TABLE.GAME_VERSION_COLUMN_HEADER" | translate }}</dt>
+          <dd>{{ item.gameVersion.join(", ") }}</dd>
+          <dt>{{ "JMD.CHANNEL" | translate }}</dt>
+          <dd>{{ item.externalChannel }}</dd>
+          <dt>{{ "PAGES.MY_ADDONS.TABLE.AUTO_UPDATE_ICON_TOOLTIP" | translate }}</dt>
+          <dd>{{ (item.addon?.autoUpdateEnabled ? "JMD.AUTO_UPDATE_ON" : "JMD.AUTO_UPDATE_OFF") | translate }}</dd>
+        </dl>
+        <span class="jmd-pane-spacer"></span>
+        <div class="jmd-pane-actions">
+          <app-addon-update-button *ngIf="!item.isIgnored" [listItem]="item"></app-addon-update-button>
+          <button type="button" class="wu-btn wu-btn-flat" (click)="openAddonDetails(item)">
+            {{ "JMD.ADDON_DETAILS" | translate }}
+          </button>
+          <button type="button" class="wu-btn wu-btn-flat" (click)="onClickIgnoreAddon(item)">
+            {{ "PAGES.MY_ADDONS.ADDON_CONTEXT_MENU.IGNORE_ADDON_BUTTON" | translate }}
+          </button>
+          <button type="button" class="wu-btn wu-btn-flat" (click)="item.addon && onRemoveAddon(item.addon)">
+            {{ "PAGES.MY_ADDONS.ADDON_CONTEXT_MENU.REMOVE_ADDON_BUTTON" | translate }}
+          </button>
+        </div>
+      </ng-container>
+      <ng-template #jmdPaneEmpty>
+        <div class="jmd-pane-empty">{{ "JMD.PANE_EMPTY" | translate }}</div>
+      </ng-template>
+    </aside>
+  </div>
 </div>
 
 <!-- ADDON CONTEXT MENU -->

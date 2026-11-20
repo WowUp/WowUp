@@ -49,7 +49,7 @@ import { AppUpdateState, BundleUpdateEvent, MenuConfig, SystemTrayConfig } from 
 import { AppConfig } from "../environments/environment";
 import { InstallFromUrlDialogComponent } from "./components/addons/install-from-url-dialog/install-from-url-dialog.component";
 import { AlertDialogComponent } from "./components/common/alert-dialog/alert-dialog.component";
-import { JmdShellVariant } from "./components/jmd/jmd-shell/jmd-shell.component";
+import { JmdLayoutService, JmdShellVariant } from "./services/jmd/jmd-layout.service";
 import { ConfirmDialogComponent } from "./components/common/confirm-dialog/confirm-dialog.component";
 import {
   ConsentDialogComponent,
@@ -145,18 +145,9 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     public overlayContainer: OverlayContainer,
     public sessionService: SessionService,
     public wowUpService: WowUpService,
+    private _jmdLayoutService: JmdLayoutService,
   ) {
-    // Wago flavor: the shell hosts the Wago ad itself when one is required. CurseForge flavor: its ad lives in
-    // the classic tab strip, so the shell is only used when no ad is required (your own CurseForge API key).
-    this.jmdVariant$ = combineLatest([this.sessionService.currentTheme$, this.sessionService.adSpace$]).pipe(
-      map(([theme, adRequired]): JmdShellVariant | null => {
-        if (!AppConfig.wago.enabled && !(AppConfig.curseforge.enabled && !adRequired)) {
-          return null;
-        }
-        return theme === JMD_LIGHT_THEME ? "library" : theme === JMD_THEME ? "control" : null;
-      }),
-      distinctUntilChanged(),
-    );
+    this.jmdVariant$ = this._jmdLayoutService.variant$;
 
     setTimeout(() => {
       if (document.getElementById("wow-background") !== null) {

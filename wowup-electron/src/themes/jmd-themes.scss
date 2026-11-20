@@ -420,3 +420,186 @@ $jmd-text: Arial, Helvetica, sans-serif;
     margin: 0 !important;
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Detail pane and stat tiles (My addons, Get addons)
+// ---------------------------------------------------------------------------------------------
+
+// Outside the JM Dimensions layout the wrapper does not take part in layout at all.
+.jmd-split {
+  display: contents;
+}
+
+@mixin jmd-pane($theme, $panel, $panel-line, $text, $muted, $heading-color) {
+  @include in-app($theme) {
+    .jmd-split.jmd-split--on {
+      display: flex;
+      flex: 1 1 auto;
+      gap: 16px;
+      min-height: 0;
+      height: 100%;
+
+      > ag-grid-angular {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: auto !important;
+      }
+    }
+
+    .jmd-addon-pane {
+      flex: none;
+      width: 320px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 20px;
+      margin: 0 16px 16px 0;
+      border-radius: 12px;
+      background: $panel;
+      border: 1px solid $panel-line;
+      color: $text;
+      overflow: auto;
+    }
+
+    .jmd-pane-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .jmd-pane-title h3 {
+      @include jmd-heading(16px);
+      margin: 0;
+      color: $heading-color;
+      line-height: 1.2;
+    }
+
+    .jmd-pane-sub,
+    .jmd-pane-summary {
+      color: $muted;
+      font-size: 13px;
+      margin: 2px 0 0;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow: hidden;
+    }
+
+    .jmd-pane-rule {
+      width: 56px;
+      height: 3px;
+      background: $jmd-gold;
+    }
+
+    .jmd-pane-facts {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 16px;
+      margin: 0;
+      font-size: 13px;
+
+      dt {
+        color: $muted;
+      }
+
+      dd {
+        margin: 0;
+        font-weight: 700;
+      }
+    }
+
+    // Keep the actions right under the facts, so they are visible without scrolling.
+    .jmd-pane-spacer {
+      display: none;
+    }
+
+    .jmd-pane-title {
+      min-width: 0;
+    }
+
+    .jmd-pane-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+
+      .wu-btn,
+      app-addon-update-button,
+      app-addon-install-button {
+        width: 100%;
+      }
+
+      .wu-btn {
+        padding: 0.6rem;
+      }
+    }
+
+    .jmd-pane-empty {
+      margin: auto 0;
+      text-align: center;
+      color: $muted;
+    }
+  }
+}
+
+@include jmd-pane("jmd-light-theme", #ffffff, $jmd-line, $jmd-navy, #5a6683, $jmd-navy);
+@include jmd-pane("jmd-theme", $jmd-navy-2, rgba(201, 168, 76, 0.22), #ffffff, #b7c0d6, #ffffff);
+
+@include in-app("jmd-light-theme") {
+  // C: the list and the pane sit side by side on white, separated by a line.
+  .jmd-split.jmd-split--on {
+    gap: 0;
+  }
+
+  .jmd-addon-pane {
+    margin: 0;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    background: $jmd-cream;
+  }
+}
+
+@include in-app("jmd-theme") {
+  .jmd-split.jmd-split--on > ag-grid-angular {
+    margin-right: 0;
+  }
+
+  // B: four stat tiles above the list.
+  .jmd-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    padding: 0 20px 14px;
+  }
+
+  .jmd-stat {
+    display: flex;
+    flex-direction: column;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: $jmd-navy-2;
+    border: 1px solid rgba(201, 168, 76, 0.22);
+  }
+
+  .jmd-stat-label {
+    font: 700 11px $jmd-text;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #b7c0d6;
+  }
+
+  .jmd-stat-value {
+    font: 900 28px/1.2 $jmd-heading;
+    color: #ffffff;
+  }
+
+  .jmd-stat--highlight {
+    background: $jmd-gold;
+    border-color: $jmd-gold;
+
+    .jmd-stat-label,
+    .jmd-stat-value {
+      color: $jmd-navy;
+    }
+  }
+}

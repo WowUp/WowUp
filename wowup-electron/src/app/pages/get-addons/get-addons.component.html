@@ -104,22 +104,61 @@
         <app-progress-spinner> </app-progress-spinner>
       </div>
 
-      <ag-grid-angular
-        class="ag-theme-material"
-        style="height: 100%; padding-right: 0.25em"
-        [hidden]="(showTable$ | async) === false"
-        [rowData]="rowData$ | async"
-        [columnDefs]="columnDefs$ | async"
-        [columnTypes]="columnTypes"
-        [rowSelection]="'single'"
-        [suppressMultiSort]="true"
-        [overlayNoRowsTemplate]="overlayNoRowsTemplate"
-        [rowHeight]="63"
-        (rowDoubleClicked)="onRowDoubleClicked($event)"
-        (rowClicked)="onRowClicked($event)"
-        (gridReady)="onGridReady($event)"
-      >
-      </ag-grid-angular>
+      <!-- In the classic layout this wrapper is display: contents, so nothing changes there. -->
+      <div class="jmd-split" [class.jmd-split--on]="(jmdVariant$ | async) !== null">
+        <ag-grid-angular
+          class="ag-theme-material"
+          style="height: 100%; padding-right: 0.25em"
+          [hidden]="(showTable$ | async) === false"
+          [rowData]="rowData$ | async"
+          [columnDefs]="columnDefs$ | async"
+          [columnTypes]="columnTypes"
+          [rowSelection]="'single'"
+          [suppressMultiSort]="true"
+          [overlayNoRowsTemplate]="overlayNoRowsTemplate"
+          [rowHeight]="63"
+          (rowDoubleClicked)="onRowDoubleClicked($event)"
+          (rowClicked)="onRowClicked($event)"
+          (gridReady)="onGridReady($event)"
+        >
+        </ag-grid-angular>
+
+        <!-- Local JM Dimensions layout: detail pane for the selected search result -->
+        <aside *ngIf="(jmdVariant$ | async) !== null && (showTable$ | async) === true" class="jmd-addon-pane">
+          <ng-container *ngIf="jmdSelected as item; else jmdPaneEmpty">
+            <div class="jmd-pane-head">
+              <app-addon-thumbnail [url]="item.thumbnailUrl" [name]="item.name" [size]="64"></app-addon-thumbnail>
+              <div class="jmd-pane-title">
+                <h3>{{ item.name }}</h3>
+                <div class="jmd-pane-sub">{{ item.author }} · {{ item.providerName }}</div>
+              </div>
+            </div>
+            <div class="jmd-pane-rule"></div>
+            <p *ngIf="jmdPlainText(item.searchResult.summary) as summary" class="jmd-pane-summary">{{ summary }}</p>
+            <dl class="jmd-pane-facts">
+              <dt>{{ "JMD.DOWNLOADS" | translate }}</dt>
+              <dd>{{ item.downloadCount | downloadCount }}</dd>
+              <dt>{{ "PAGES.GET_ADDONS.TABLE.RELEASED_AT_COLUMN_HEADER" | translate }}</dt>
+              <dd>{{ item.releasedAt | relativeDuration }}</dd>
+              <dt>{{ "PAGES.GET_ADDONS.TABLE.PROVIDER_COLUMN_HEADER" | translate }}</dt>
+              <dd>{{ item.providerName }}</dd>
+            </dl>
+            <span class="jmd-pane-spacer"></span>
+            <div class="jmd-pane-actions">
+              <app-addon-install-button
+                *ngIf="item.searchResult.externallyBlocked !== true"
+                [addonSearchResult]="item.searchResult"
+              ></app-addon-install-button>
+              <button type="button" class="wu-btn wu-btn-flat" (click)="openJmdDetails(item)">
+                {{ "JMD.ADDON_DETAILS" | translate }}
+              </button>
+            </div>
+          </ng-container>
+          <ng-template #jmdPaneEmpty>
+            <div class="jmd-pane-empty">{{ "JMD.PANE_EMPTY" | translate }}</div>
+          </ng-template>
+        </aside>
+      </div>
     </mat-drawer-content>
   </mat-drawer-container>
 </div>
