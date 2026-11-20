@@ -114,7 +114,8 @@
       "GROUP_DARK": "Dark",
       "GROUP_LIGHT": "Light",
       "HORDE": "Horde",
-      "HORDE_FOREVER": "Horde Forever"
+      "HORDE_FOREVER": "Horde Forever",
+      "JMD": "JM Dimensions"
     },
     "UPDATES_ON_HOLD_NOTIFICATION_BODY": "Some addon updates need a newer version of World of Warcraft than the one you have installed. Open WowUp to review them.",
     "UPDATES_ON_HOLD_NOTIFICATION_TITLE": "Updates on hold",
@@ -543,6 +544,7 @@
         "CURSE_FORGE_V2": {
           "API_KEY_DESCRIPTION": "If you have requested a CurseForge API key you can input it here to connect to their API.",
           "API_KEY_TITLE": "CurseForge API Key",
+          "OWN_KEY_RESTART_NOTE": "With your own key, CurseForge runs without ads. Restart WowUp after changing it.",
           "PROVIDER_NOTE": "API Key Required"
         },
         "ENABLED_PROVIDERS": {

@@ -1,0 +1,422 @@
+// JM Dimensions: local-only brand layouts. Not for upstream.
+//   jmd-light-theme = C "Biblioteket" (light, navy top bar)
+//   jmd-theme       = B "Kontrolrummet" (dark navy, icon rail)
+// The layout chrome (top bar / rail / ad dock) lives in components/jmd/jmd-shell. This file styles the
+// pages inside it. Follows the JM Dimensions design manual: navy #0D1B3E, gold #C9A84C, cream #F5F4F0,
+// navy light #1E3264; Arial Black uppercase for headings and buttons, Arial for text; the logo is used
+// as supplied, without effects. Uses the in-app / in-overlay mixins from forever-themes.scss.
+
+$jmd-navy: #0d1b3e;
+$jmd-navy-light: #1e3264;
+$jmd-navy-2: #152652;
+$jmd-navy-deep: #0a1532;
+$jmd-gold: #c9a84c;
+$jmd-gold-hover: #d6b964;
+$jmd-gold-text: #8a6d1f;
+$jmd-cream: #f5f4f0;
+$jmd-line: #e2ded3;
+$jmd-heading: "Arial Black", Arial, Helvetica, sans-serif;
+$jmd-text: Arial, Helvetica, sans-serif;
+
+@mixin jmd-heading($size: 13px) {
+  font-family: $jmd-heading;
+  font-size: $size;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared by C and B
+// ---------------------------------------------------------------------------------------------
+@mixin jmd-common($theme, $window, $panel, $panel-line, $field, $field-line, $heading-color, $head-accent) {
+  body:has(.app.#{$theme}) {
+    background: $window !important;
+
+    #wow-background {
+      opacity: 0 !important;
+    }
+  }
+
+  @include in-app($theme) {
+    font-family: $jmd-text;
+
+    // No donation links in the JM Dimensions build: WowUp Patreon and the addon authors' funding buttons.
+    .patreon-link,
+    app-funding-button,
+    .addon-funding {
+      display: none !important;
+    }
+
+    // Pages draw their own logo in the classic layout; the shell already shows ours.
+    .tab-container > .theme-logo,
+    .news-container > .theme-logo,
+    .nav-container > .theme-logo,
+    .theme-logo-glow {
+      display: none;
+    }
+
+    .content,
+    .page-container,
+    .tab-container {
+      background: transparent;
+    }
+
+    // ---------- Title bar: a slim navy band ----------
+    .titlebar {
+      margin-top: 0;
+      background: $jmd-navy;
+      color: #fff;
+    }
+
+    .titlebar .title-container {
+      @include jmd-heading(11px);
+      letter-spacing: 2px;
+      color: #dfe4ef;
+    }
+
+    // ---------- Footer becomes the status bar ----------
+    footer {
+      height: 28px;
+      padding: 0 16px;
+      font-size: 12px;
+      border-top: 2px solid $jmd-gold;
+    }
+
+    // ---------- Buttons: gold call to action, gold outline for the rest ----------
+    .wu-btn {
+      font-family: $jmd-text;
+      border-radius: 4px;
+    }
+
+    .wu-btn.wu-btn-primary {
+      @include jmd-heading(11px);
+      padding: 0.55rem 0.9rem;
+      color: $jmd-navy;
+      background: $jmd-gold;
+
+      &:hover:not([disabled]) {
+        background: $jmd-gold-hover;
+      }
+
+      &[disabled] {
+        color: rgba(13, 27, 62, 0.55);
+        background: #a9a9a9;
+      }
+    }
+
+    .wu-btn.wu-btn-flat {
+      color: var(--text-1);
+      border: 0;
+      box-shadow: inset 0 0 0 1.5px $jmd-gold;
+      background: transparent;
+    }
+
+    // ---------- Fields ----------
+    .mdc-text-field--filled {
+      border-radius: 8px;
+      background: $field;
+      box-shadow: inset 0 0 0 1px $field-line;
+
+      .mdc-line-ripple {
+        display: none;
+      }
+    }
+
+    .mat-mdc-slide-toggle {
+      --mdc-switch-selected-handle-color: #{$jmd-navy};
+      --mdc-switch-selected-hover-handle-color: #{$jmd-navy};
+      --mdc-switch-selected-focus-handle-color: #{$jmd-navy};
+      --mdc-switch-selected-pressed-handle-color: #{$jmd-navy};
+      --mdc-switch-selected-track-color: #{$jmd-gold};
+      --mdc-switch-selected-hover-track-color: #{$jmd-gold-hover};
+      --mdc-switch-selected-focus-track-color: #{$jmd-gold-hover};
+      --mdc-switch-selected-pressed-track-color: #{$jmd-gold-hover};
+      --mdc-switch-selected-icon-color: #{$jmd-gold};
+    }
+
+    // ---------- My addons / Get addons: toolbar and table ----------
+    .control-container {
+      padding: 12px 18px;
+      background: $panel;
+      border-bottom: 1px solid $panel-line;
+    }
+
+    .wu-ag-table {
+      --ag-background-color: transparent;
+      --ag-header-background-color: transparent;
+      --ag-odd-row-background-color: transparent;
+      --ag-row-hover-color: rgba(201, 168, 76, 0.1);
+      --ag-selected-row-background-color: rgba(201, 168, 76, 0.16);
+      --ag-border-color: #{$panel-line};
+      --ag-row-border-color: #{$panel-line};
+    }
+
+    .ag-header {
+      border-bottom: 2px solid $jmd-gold;
+    }
+
+    .ag-header-cell-text {
+      @include jmd-heading(11px);
+      color: $head-accent;
+    }
+
+    .ag-row-selected {
+      box-shadow: inset 4px 0 0 $jmd-gold;
+    }
+
+    .addon-title {
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .addon-logo-container {
+      border-radius: 9px !important;
+      overflow: hidden;
+    }
+
+    // ---------- News ----------
+    .news-item {
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: none !important;
+      border: 1px solid $panel-line;
+      background: $panel;
+
+      h2,
+      h3 {
+        @include jmd-heading(15px);
+        color: $heading-color;
+      }
+    }
+
+    // ---------- Options ----------
+    .nav-content h2 {
+      @include jmd-heading(20px);
+      color: $heading-color;
+
+      &::after {
+        content: "";
+        display: block;
+        width: 56px;
+        height: 3px;
+        margin-top: 8px;
+        background: $jmd-gold;
+      }
+    }
+
+    .nav-content .divider {
+      background: $panel-line;
+    }
+
+    .mat-mdc-card {
+      background: $panel !important;
+      border: 1px solid $panel-line;
+      border-radius: 12px !important;
+      box-shadow: none !important;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: $jmd-gold;
+      border: 3px solid transparent;
+      background-clip: padding-box;
+      border-radius: 6px;
+    }
+  }
+
+  @include in-overlay($theme) {
+    .mat-mdc-menu-panel,
+    .mat-mdc-select-panel {
+      background: $panel;
+      border: 1px solid $panel-line;
+      border-top: 2px solid $jmd-gold;
+      border-radius: 8px;
+    }
+
+    .mat-mdc-optgroup-label {
+      @include jmd-heading(11px);
+      color: $head-accent;
+    }
+
+    .mdc-tooltip__surface {
+      background: $jmd-navy;
+      color: #fff;
+    }
+
+    .mat-mdc-dialog-surface {
+      border-radius: 12px;
+      border-top: 3px solid $jmd-gold;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// C · Biblioteket (light)
+// ---------------------------------------------------------------------------------------------
+@include jmd-common(
+  "jmd-light-theme",
+  $window: #ffffff,
+  $panel: #ffffff,
+  $panel-line: $jmd-line,
+  $field: #ffffff,
+  $field-line: $jmd-line,
+  $heading-color: $jmd-navy,
+  $head-accent: $jmd-navy
+);
+
+@include in-app("jmd-light-theme") {
+  footer {
+    background: #ffffff;
+    color: #5a6683;
+  }
+
+  // Header band of the table in cream, like the library list.
+  .ag-header {
+    background: $jmd-cream;
+  }
+
+  // Options: sections in a cream side pane, content on white.
+  .nav-container .nav-item-container {
+    background: $jmd-cream;
+    border-right: 1px solid $jmd-line;
+  }
+
+  .nav-container .mat-mdc-list-item {
+    border-left: 4px solid transparent;
+    border-radius: 0;
+
+    &.is-active {
+      background: #ffffff;
+      border-left-color: $jmd-gold;
+    }
+
+    .mdc-list-item__primary-text {
+      font-weight: 700;
+      color: $jmd-navy;
+    }
+  }
+
+  .nav-content-container {
+    background: #ffffff;
+  }
+
+  // News: one column of articles, like reading a page.
+  .news-list {
+    max-width: 880px;
+    margin: 0 auto;
+  }
+
+  .logo-img {
+    filter: none;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// B · Kontrolrummet (dark)
+// ---------------------------------------------------------------------------------------------
+@include jmd-common(
+  "jmd-theme",
+  $window: $jmd-navy,
+  $panel: $jmd-navy-2,
+  $panel-line: rgba(201, 168, 76, 0.22),
+  $field: $jmd-navy-deep,
+  $field-line: rgba(201, 168, 76, 0.3),
+  $heading-color: #ffffff,
+  $head-accent: $jmd-gold
+);
+
+@include in-app("jmd-theme") {
+  footer {
+    background: $jmd-navy-deep;
+    color: #b7c0d6;
+  }
+
+  // Toolbar sits on the page; the table is a card.
+  .control-container {
+    background: transparent;
+    border-bottom: 0;
+    padding: 16px 20px 10px;
+  }
+
+  .wu-ag-table {
+    margin: 0 20px 16px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: $jmd-navy-2;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  // Options: sub-pages as gold tabs across the top, content below. The options component lays its
+  // navigation out as a right-aligned column with the same specificity, hence the !important.
+  .nav-container {
+    flex-direction: column;
+
+    .nav-item-container {
+      flex: none !important;
+      justify-content: flex-start !important;
+      width: 100%;
+      padding: 14px 20px 0;
+      border-bottom: 2px solid $jmd-gold;
+    }
+
+    .nav-item-list-wrap {
+      justify-content: flex-start !important;
+    }
+
+    .nav-item-list-wrap,
+    .nav-item-list {
+      width: 100% !important;
+    }
+
+    .nav-content-container {
+      flex: 1 1 auto !important;
+      min-height: 0;
+    }
+
+    .mat-mdc-action-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0;
+    }
+
+    .mat-mdc-list-item {
+      width: auto;
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 8px 8px 0 0;
+
+      &.is-active {
+        background: $jmd-gold;
+
+        .mdc-list-item__primary-text {
+          color: $jmd-navy;
+        }
+      }
+
+      .mdc-list-item__primary-text {
+        @include jmd-heading(11px);
+        color: #b7c0d6;
+      }
+    }
+  }
+
+  .nav-content-container {
+    background: transparent;
+  }
+
+  // News: cards in a grid.
+  .news-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+    padding: 16px 20px;
+  }
+
+  .news-item {
+    margin: 0 !important;
+  }
+}

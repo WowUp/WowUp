@@ -1,0 +1,63 @@
+<div class="jmd-shell" [ngClass]="'jmd-shell--' + variant">
+  <!-- C · Library: navy top bar with the wordmark and pill tabs -->
+  <header *ngIf="variant === 'library'" class="jmd-topbar">
+    <img class="jmd-wordmark" src="assets/images/jmd/jmd-wordmark-on-dark.png" alt="JM Dimensions" />
+    <nav class="jmd-pills">
+      <button
+        *ngFor="let item of mainNav.concat([settingsNav])"
+        type="button"
+        class="jmd-pill"
+        [class.is-on]="item.isSelected$ | async"
+        [disabled]="item.isDisabled$ | async"
+        (click)="onSelect(item, false)"
+      >
+        {{ item.titleKey | translate }}
+      </button>
+    </nav>
+  </header>
+
+  <div class="jmd-body">
+    <!-- B · Control room: icon rail with the round badge -->
+    <nav *ngIf="variant === 'control'" class="jmd-rail">
+      <img class="jmd-badge" src="assets/images/jmd/jmd-badge-on-dark.png" alt="JM Dimensions" />
+      <button
+        *ngFor="let item of mainNav"
+        type="button"
+        class="jmd-rail-item"
+        [class.is-on]="item.isSelected$ | async"
+        [disabled]="item.isDisabled$ | async"
+        [matTooltip]="item.titleKey | translate"
+        matTooltipPosition="right"
+        (click)="onSelect(item, false)"
+      >
+        <mat-icon [svgIcon]="item.icon"></mat-icon>
+        <span>{{ item.titleKey | translate }}</span>
+      </button>
+      <span class="jmd-rail-spacer"></span>
+      <button
+        type="button"
+        class="jmd-rail-item"
+        [class.is-on]="settingsNav.isSelected$ | async"
+        [disabled]="settingsNav.isDisabled$ | async"
+        [matTooltip]="settingsNav.titleKey | translate"
+        matTooltipPosition="right"
+        (click)="onSelect(settingsNav, false)"
+      >
+        <mat-icon [svgIcon]="settingsNav.icon"></mat-icon>
+        <span>{{ settingsNav.titleKey | translate }}</span>
+      </button>
+    </nav>
+
+    <main class="jmd-page">
+      <ng-content></ng-content>
+    </main>
+  </div>
+
+  <!-- Only while Wago is enabled without an access key (Wago requires the ad then). -->
+  <aside *ngIf="adRequired$ | async" class="jmd-ad-dock">
+    <div class="jmd-ad" #adHost></div>
+    <button type="button" class="jmd-ad-note" (click)="openSettings()">
+      {{ "PAGES.OPTIONS.ADDON.WAGO_ACCESS_KEY.TITLE" | translate }} →
+    </button>
+  </aside>
+</div>

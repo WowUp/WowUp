@@ -114,7 +114,8 @@
       "GROUP_DARK": "Oscuro",
       "GROUP_LIGHT": "Claro",
       "HORDE": "Horda",
-      "HORDE_FOREVER": "Horda Forever"
+      "HORDE_FOREVER": "Horda Forever",
+      "JMD": "JM Dimensions"
     },
     "UPDATES_ON_HOLD_NOTIFICATION_BODY": "Algunas actualizaciones de addons requieren una versión de World of Warcraft más reciente que la instalada. Abre WowUp para revisarlas.",
     "UPDATES_ON_HOLD_NOTIFICATION_TITLE": "Actualizaciones en espera",

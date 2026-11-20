@@ -1,0 +1,212 @@
+// Layout only; colours and type come from the jmd-theme / jmd-light-theme variables in themes/jmd-themes.scss.
+$navy: #0d1b3e;
+$navy-light: #1e3264;
+$navy-deep: #0a1532;
+$gold: #c9a84c;
+$gold-hover: #d6b964;
+$heading: "Arial Black", Arial, Helvetica, sans-serif;
+
+:host {
+  display: block;
+  min-height: 0;
+}
+
+.jmd-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+
+.jmd-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.jmd-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+// ---------- C · top bar ----------
+.jmd-topbar {
+  flex: none;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 18px;
+  background: $navy;
+  border-bottom: 2px solid $gold;
+}
+
+.jmd-wordmark {
+  width: 170px;
+  height: 44px;
+  object-fit: cover;
+  flex: none;
+}
+
+.jmd-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.jmd-pill {
+  border: 0;
+  cursor: pointer;
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: transparent;
+  color: #b7c0d6;
+  font: 900 11px $heading;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+
+  &:hover:not([disabled]) {
+    color: #fff;
+  }
+
+  &.is-on {
+    background: $gold;
+    color: $navy;
+  }
+
+  &[disabled] {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+// ---------- B · icon rail ----------
+.jmd-rail {
+  flex: none;
+  width: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0;
+  background: $navy-deep;
+  border-right: 1px solid rgba(201, 168, 76, 0.3);
+}
+
+.jmd-badge {
+  width: 60px;
+  height: 60px;
+  margin-bottom: 14px;
+}
+
+.jmd-rail-item {
+  position: relative;
+  width: 64px;
+  padding: 9px 2px 7px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #b7c0d6;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font:
+    700 9px Arial,
+    Helvetica,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  line-height: 1.15;
+  text-align: center;
+
+  mat-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  ::ng-deep svg {
+    fill: currentColor;
+  }
+
+  &:hover:not([disabled]) {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  &.is-on {
+    background: $navy-light;
+    color: $gold;
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: -10px;
+      top: 12px;
+      bottom: 12px;
+      width: 4px;
+      border-radius: 2px;
+      background: $gold;
+    }
+  }
+
+  &[disabled] {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.jmd-rail-spacer {
+  flex: 1;
+}
+
+// ---------- Ad dock: only while a provider requires an ad ----------
+.jmd-ad-dock {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 5;
+  width: 300px;
+  padding: 8px;
+  border-radius: 10px;
+  background: $navy;
+  border: 1px solid $gold;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.jmd-ad-note {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: $gold;
+  font:
+    700 11px Arial,
+    Helvetica,
+    sans-serif;
+  cursor: pointer;
+}
+
+.jmd-ad {
+  width: 300px;
+  height: 250px;
+  margin: -8px -8px 0;
+  border-radius: 10px 10px 0 0;
+  overflow: hidden;
+  background: #2a2a2a;
+}
+
+// The routed page (app-home) is projected in; let it fill the page area like .main does in the classic layout.
+.jmd-page ::ng-deep > app-home {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}

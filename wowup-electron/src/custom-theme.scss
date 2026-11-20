@@ -663,6 +663,104 @@ body {
   --mat-sidenav-container-background-color: rgba(0, 0, 0, 0);
 }
 
+// JM Dimensions: local-only brand themes (dark "Premium" and light "Standard" from the design manual).
+// Their styling lives in themes/jmd-themes.scss.
+$jmd-palette: forever-palette(#1e3264, #f5f4f0, #0d1b3e, #c9a84c, #e3cf8e, #8a6d1f, #0d1b3e);
+
+.jmd-theme {
+  @include mat.all-component-colors(
+    mat.define-dark-theme(
+      (
+        color: (
+          primary: mat.define-palette($jmd-palette, 100, 50, 300),
+          accent: mat.define-palette($jmd-palette, A200, A100, A400),
+          warn: mat.define-palette(mat.$deep-orange-palette),
+        ),
+      )
+    )
+  );
+}
+
+.jmd-light-theme {
+  @include mat.all-component-colors(
+    mat.define-light-theme(
+      (
+        color: (
+          primary: mat.define-palette($jmd-palette, 300, 100, 300),
+          accent: mat.define-palette($jmd-palette, A200, A100, A400),
+          warn: mat.define-palette(mat.$deep-orange-palette),
+        ),
+      )
+    )
+  );
+}
+
+.jmd-theme {
+  --background-primary: #1e3264;
+  --background-primary-2: #2a4180;
+  --background-primary-3: #0d1b3e;
+  --background-secondary-1: rgba(30, 50, 100, 0.55);
+  --background-secondary-2: rgba(21, 38, 82, 0.95);
+  --background-secondary-2-fill: rgba(21, 38, 82, 1);
+  --background-secondary-3: rgba(13, 27, 62, 0.96);
+  --background-secondary-4: rgba(10, 21, 48, 0.97);
+  --background-secondary-5: rgba(7, 15, 36, 0.98);
+  --control-color: #c9a84c;
+  --epic-color: #a335ee;
+  --rare-color: #0070dd;
+  --scrollbar-track-color: #0d1b3e;
+  --text-1: #ffffff;
+  --text-2: #dfe4ef;
+  --text-3: #b7c0d6;
+  --text-4: #9aa6c2;
+  --warn-color: #ff8a65;
+  --tab-text: #ffffff;
+  --tab-disabled: #ffffff;
+  --tab-inactive: #b7c0d6;
+  --divider-color: #2c3f72;
+  --grid-border: rgba(255, 255, 255, 0.08);
+  --footer-hover: #1e3264;
+
+  --title-logo: url("assets/images/jmd/jmd-badge-on-dark.png");
+  --theme-logo: url("assets/images/jmd/jmd-badge-on-dark.png");
+  --ad-placeholder: url("assets/images/wowup-placeholder.png");
+  --mat-sidenav-content-background-color: rgba(0, 0, 0, 0);
+  --mat-sidenav-container-background-color: rgba(0, 0, 0, 0);
+}
+
+.jmd-light-theme {
+  --background-primary: #0d1b3e;
+  --background-primary-2: #1e3264;
+  --background-primary-3: #0d1b3e;
+  --background-secondary-1: rgba(255, 255, 255, 0.96);
+  --background-secondary-2: rgba(245, 244, 240, 0.98);
+  --background-secondary-2-fill: rgba(245, 244, 240, 1);
+  --background-secondary-3: rgba(255, 255, 255, 0.98);
+  --background-secondary-4: rgba(233, 230, 221, 0.98);
+  --background-secondary-5: rgba(220, 216, 205, 0.98);
+  --control-color: #8a6d1f;
+  --epic-color: #a335ee;
+  --rare-color: #0070dd;
+  --scrollbar-track-color: #e9e6dd;
+  --text-1: #0d1b3e;
+  --text-2: #33405f;
+  --text-3: #5a6683;
+  --text-4: #525d78;
+  --warn-color: #c62828;
+  --tab-text: #0d1b3e;
+  --tab-disabled: #0d1b3e;
+  --tab-inactive: #33405f;
+  --divider-color: #dcd8cd;
+  --grid-border: #e2ded3;
+  --footer-hover: #e9e6dd;
+
+  --title-logo: url("assets/images/jmd/jmd-badge-on-light.png");
+  --theme-logo: url("assets/images/jmd/jmd-badge-on-light.png");
+  --ad-placeholder: url("assets/images/wowup-placeholder.png");
+  --mat-sidenav-content-background-color: rgba(0, 0, 0, 0);
+  --mat-sidenav-container-background-color: rgba(0, 0, 0, 0);
+}
+
 .bg-primary {
   background-color: var(--background-primary);
 }

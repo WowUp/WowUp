@@ -49,6 +49,7 @@ export class OptionsAddonSectionComponent implements OnInit, OnDestroy {
 
   public addonProviderStates$ = new BehaviorSubject<AddonProviderStateModel[]>([]);
   public isWago = AppConfig.wago.enabled;
+  public isCurseForge = AppConfig.curseforge.enabled;
 
   public preferenceForm = new FormGroup({
     cfV2ApiKey: new UntypedFormControl(""),

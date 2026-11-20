@@ -4,7 +4,9 @@ import { MatDialogRef } from "@angular/material/dialog";
 import { IPC_OW_IS_CMP_REQUIRED, IPC_OW_OPEN_CMP } from "../../../../common/constants";
 import { ElectronService } from "../../../services";
 import { LinkService } from "../../../services/links/link.service";
+import { firstValueFrom } from "rxjs";
 import { AppConfig } from "../../../../environments/environment";
+import { SessionService } from "../../../services/session/session.service";
 
 export interface ConsentDialogResult {
   telemetry: boolean;
@@ -30,6 +32,7 @@ export class ConsentDialogComponent implements AfterViewChecked, OnInit {
     public dialogRef: MatDialogRef<ConsentDialogComponent>,
     private _linkService: LinkService,
     private _electronService: ElectronService,
+    private _sessionService: SessionService,
   ) {
     this.consentOptions = new UntypedFormGroup({
       telemetry: new UntypedFormControl(true),
@@ -41,9 +44,11 @@ export class ConsentDialogComponent implements AfterViewChecked, OnInit {
     if (AppConfig.curseforge.enabled) {
       this._electronService
         .invoke<boolean>(IPC_OW_IS_CMP_REQUIRED)
-        .then((cmpRequired) => {
+        .then(async (cmpRequired) => {
           console.log("cmpRequired", cmpRequired);
-          this.requiresCmp = cmpRequired;
+          // Ad consent only matters while an ad is shown (none with your own CurseForge key).
+          const adShown = await firstValueFrom(this._sessionService.adSpace$);
+          this.requiresCmp = cmpRequired && adShown;
         })
         .catch((e) => console.error("IPC_OW_IS_CMP_REQUIRED failed", e));
     }

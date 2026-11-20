@@ -114,7 +114,8 @@
       "GROUP_DARK": "Mørk",
       "GROUP_LIGHT": "Lys",
       "HORDE": "Horde",
-      "HORDE_FOREVER": "Horde Forever"
+      "HORDE_FOREVER": "Horde Forever",
+      "JMD": "JM Dimensions"
     },
     "UPDATES_ON_HOLD_NOTIFICATION_BODY": "Noen utvidelsesoppdateringer krever en nyere versjon av World of Warcraft enn den som er installert. Åpne WowUp for å se dem.",
     "UPDATES_ON_HOLD_NOTIFICATION_TITLE": "Oppdateringer satt på vent",

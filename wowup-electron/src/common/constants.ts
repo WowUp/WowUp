@@ -222,6 +222,9 @@ export const FOREVER_THEME = "forever-theme";
 export const FOREVER_CLASSIC_THEME = "forever-classic-theme";
 export const HORDE_FOREVER_THEME = "horde-forever-theme";
 export const ALLIANCE_FOREVER_THEME = "alliance-forever-theme";
+// Local-only JM Dimensions themes (kept off upstream branches)
+export const JMD_THEME = "jmd-theme";
+export const JMD_LIGHT_THEME = "jmd-light-theme";
 export const DEFAULT_BG_COLOR = "#444444";
 export const DEFAULT_LIGHT_BG_COLOR = "#f3f3f3";
 

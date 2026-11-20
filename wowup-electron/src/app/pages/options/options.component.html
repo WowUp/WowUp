@@ -14,25 +14,30 @@
       <div class="nav-item-list-wrap">
         <div class="nav-item-list">
           <mat-action-list>
-            <button mat-list-item (click)="optionTabIndex = 0">
+            <button mat-list-item [class.is-active]="optionTabIndex === 0" (click)="optionTabIndex = 0">
               {{ "PAGES.OPTIONS.TABS.CLIENTS" | translate }}
             </button>
-            <button mat-list-item (click)="optionTabIndex = 1">
+            <button mat-list-item [class.is-active]="optionTabIndex === 1" (click)="optionTabIndex = 1">
               {{ "PAGES.OPTIONS.TABS.APPLICATION" | translate }}
             </button>
-            <button mat-list-item (click)="optionTabIndex = 2">
+            <button mat-list-item [class.is-active]="optionTabIndex === 2" (click)="optionTabIndex = 2">
               {{ "PAGES.OPTIONS.TABS.ADDONS" | translate }}
             </button>
-            <button mat-list-item (click)="optionTabIndex = 3">
+            <button mat-list-item [class.is-active]="optionTabIndex === 3" (click)="optionTabIndex = 3">
               {{ "PAGES.OPTIONS.TABS.DEBUG" | translate }}
             </button>
-            <button mat-list-item (click)="optionTabIndex = 4">
+            <button mat-list-item [class.is-active]="optionTabIndex === 4" (click)="optionTabIndex = 4">
               {{ "PAGES.OPTIONS.TABS.WTF_EXPLORER" | translate }}
             </button>
-            <button mat-list-item (click)="optionTabIndex = 5">
+            <button mat-list-item [class.is-active]="optionTabIndex === 5" (click)="optionTabIndex = 5">
               {{ "PAGES.OPTIONS.TABS.ABOUT" | translate }}
             </button>
-            <button *ngIf="isCurseForge && isCMPRequired" mat-list-item (click)="optionTabIndex = 6">
+            <button
+              *ngIf="isCurseForge && isCMPRequired"
+              mat-list-item
+              [class.is-active]="optionTabIndex === 6"
+              (click)="optionTabIndex = 6"
+            >
               {{ "PAGES.OPTIONS.TABS.CURSEFORGE" | translate }}
             </button>
           </mat-action-list>

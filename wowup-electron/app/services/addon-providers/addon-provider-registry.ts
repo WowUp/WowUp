@@ -10,6 +10,7 @@ import {
   AddonProviderMatchRequest,
   AddonProviderMethod,
 } from "../../../src/common/models/addon-provider";
+import { PREF_CF2_API_KEY } from "../../../src/common/constants";
 import { ProviderCache } from "../caching/provider-cache";
 import { HttpCircuitBreaker } from "../network/circuit-breaker";
 import { CurseForgeClient } from "../network/curseforge-client";
@@ -134,14 +135,23 @@ export class AddonProviderRegistry implements ProviderLookup {
     }
 
     if (config.curseforge.enabled) {
-      providers.push(
-        new CurseAddonProvider(
-          providerCache,
-          breaker("Curse_main", config.curseforge.httpTimeoutMs),
-          new CurseForgeClient(http, config.curseforge.apiKey, CURSEFORGE_HTTP_TIMEOUT_MS),
-          config.featuredAddonsCacheTimeSec,
+      // Local JM Dimensions build: a CurseForge API key of your own replaces the built-in key. The
+      // built-in key comes with an agreement to show ads; your own key does not, so it turns the ad off
+      // (like a Wago access key does). Read at startup, so a new key takes effect after a restart.
+      const ownApiKey = _deps.getSecret(PREF_CF2_API_KEY);
+      const hasOwnApiKey = typeof ownApiKey === "string" && ownApiKey.trim().length >= 20;
+      const curse = new CurseAddonProvider(
+        providerCache,
+        breaker("Curse_main", config.curseforge.httpTimeoutMs),
+        new CurseForgeClient(
+          http,
+          hasOwnApiKey ? ownApiKey.trim() : config.curseforge.apiKey,
+          CURSEFORGE_HTTP_TIMEOUT_MS,
         ),
+        config.featuredAddonsCacheTimeSec,
       );
+      curse.adRequired = !hasOwnApiKey;
+      providers.push(curse);
     }
 
     providers.push(

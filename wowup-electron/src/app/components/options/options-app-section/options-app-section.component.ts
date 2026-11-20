@@ -20,6 +20,8 @@ import {
   HORDE_FOREVER_THEME,
   HORDE_LIGHT_THEME,
   HORDE_THEME,
+  JMD_LIGHT_THEME,
+  JMD_THEME,
 } from "../../../../common/constants";
 import { ThemeGroup } from "../../../models/wowup/theme";
 import { ElectronService } from "../../../services";
@@ -86,6 +88,7 @@ export class OptionsAppSectionComponent implements OnInit {
         { display: "APP.THEME.FOREVER_CLASSIC", class: FOREVER_CLASSIC_THEME },
         { display: "APP.THEME.HORDE_FOREVER", class: HORDE_FOREVER_THEME },
         { display: "APP.THEME.ALLIANCE_FOREVER", class: ALLIANCE_FOREVER_THEME },
+        { display: "APP.THEME.JMD", class: JMD_THEME },
       ],
     },
     {
@@ -94,6 +97,7 @@ export class OptionsAppSectionComponent implements OnInit {
         { display: "APP.THEME.DEFAULT", class: DEFAULT_LIGHT_THEME },
         { display: "APP.THEME.ALLIANCE", class: ALLIANCE_LIGHT_THEME },
         { display: "APP.THEME.HORDE", class: HORDE_LIGHT_THEME },
+        { display: "APP.THEME.JMD", class: JMD_LIGHT_THEME },
       ],
     },
   ];

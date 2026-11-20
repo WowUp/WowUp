@@ -2,7 +2,7 @@
 /// <reference path="../typings.d.ts" />
 
 import * as _ from "lodash";
-import { BehaviorSubject, combineLatest, from, of } from "rxjs";
+import { BehaviorSubject, combineLatest, from, Observable, of } from "rxjs";
 import { catchError, delay, distinctUntilChanged, filter, first, map, switchMap } from "rxjs/operators";
 import { Addon } from "wowup-lib-core";
 
@@ -39,6 +39,8 @@ import {
   IPC_POWER_MONITOR_RESUME,
   IPC_POWER_MONITOR_UNLOCK,
   IPC_REQUEST_INSTALL_FROM_URL,
+  JMD_LIGHT_THEME,
+  JMD_THEME,
   WOWUP_LOGO_FILENAME,
   WOWUP_LOGO_FILENAME_CF,
   ZOOM_FACTOR_KEY,
@@ -47,6 +49,7 @@ import { AppUpdateState, BundleUpdateEvent, MenuConfig, SystemTrayConfig } from 
 import { AppConfig } from "../environments/environment";
 import { InstallFromUrlDialogComponent } from "./components/addons/install-from-url-dialog/install-from-url-dialog.component";
 import { AlertDialogComponent } from "./components/common/alert-dialog/alert-dialog.component";
+import { JmdShellVariant } from "./components/jmd/jmd-shell/jmd-shell.component";
 import { ConfirmDialogComponent } from "./components/common/confirm-dialog/confirm-dialog.component";
 import {
   ConsentDialogComponent,
@@ -120,6 +123,9 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
   public quitEnabled?: boolean;
   public showPreLoad$ = new BehaviorSubject<boolean>(true);
 
+  /** Local-only JM Dimensions layout (wago flavor only; the other flavors host their ad elsewhere). */
+  public jmdVariant$: Observable<JmdShellVariant | null>;
+
   public constructor(
     private _addonService: AddonService,
     private _addonProviderService: AddonProviderFactory,
@@ -140,6 +146,18 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     public sessionService: SessionService,
     public wowUpService: WowUpService,
   ) {
+    // Wago flavor: the shell hosts the Wago ad itself when one is required. CurseForge flavor: its ad lives in
+    // the classic tab strip, so the shell is only used when no ad is required (your own CurseForge API key).
+    this.jmdVariant$ = combineLatest([this.sessionService.currentTheme$, this.sessionService.adSpace$]).pipe(
+      map(([theme, adRequired]): JmdShellVariant | null => {
+        if (!AppConfig.wago.enabled && !(AppConfig.curseforge.enabled && !adRequired)) {
+          return null;
+        }
+        return theme === JMD_LIGHT_THEME ? "library" : theme === JMD_THEME ? "control" : null;
+      }),
+      distinctUntilChanged(),
+    );
+
     setTimeout(() => {
       if (document.getElementById("wow-background") !== null) {
         document.getElementById("wow-background").style.opacity = "0.5";
@@ -270,6 +288,8 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
           FOREVER_CLASSIC_THEME,
           HORDE_FOREVER_THEME,
           ALLIANCE_FOREVER_THEME,
+          JMD_THEME,
+          JMD_LIGHT_THEME,
         );
       this.overlayContainer.getContainerElement().classList.add(pref.value);
     });

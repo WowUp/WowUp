@@ -1,3 +1,4 @@
+import { firstValueFrom } from "rxjs";
 import { ChangeDetectionStrategy, Component, Input, OnInit } from "@angular/core";
 import { IPC_OW_IS_CMP_REQUIRED } from "../../../common/constants";
 import { ElectronService } from "../../services";
@@ -29,8 +30,10 @@ export class OptionsComponent implements OnInit {
     if (this.isCurseForge) {
       this.electronService
         .invoke<boolean>(IPC_OW_IS_CMP_REQUIRED)
-        .then((cmpRequired) => {
-          this.isCMPRequired = cmpRequired;
+        .then(async (cmpRequired) => {
+          // Ad consent only matters while an ad is shown (none with your own CurseForge key).
+          const adShown = await firstValueFrom(this.sessionService.adSpace$);
+          this.isCMPRequired = cmpRequired && adShown;
         })
         .catch((e) => console.error("IPC_OW_IS_CMP_REQUIRED failed", e));
     }

@@ -44,3 +44,17 @@
     }
   }
 }
+
+// Local-only JM Dimensions layout: the shell spans the tab and content columns.
+.app.jmd-shell-active {
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    "title"
+    "main"
+    "footer";
+
+  .jmd-shell-host {
+    grid-area: main;
+    min-height: 0;
+  }
+}

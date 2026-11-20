@@ -15,6 +15,7 @@ import { GalleryModule } from "ng-gallery";
 import { AppRoutingModule } from "./app-routing.module";
 import { AppComponent } from "./app.component";
 import { TitlebarComponent } from "./components/common/titlebar/titlebar.component";
+import { JmdShellComponent } from "./components/jmd/jmd-shell/jmd-shell.component";
 import { DirectiveModule } from "./modules/directive.module";
 import { DefaultHeadersInterceptor } from "./interceptors/default-headers.interceptor";
 import { ErrorHandlerInterceptor } from "./interceptors/error-handler-interceptor";
@@ -43,7 +44,7 @@ export function initializeApp(
   addonService: AddonService,
   warcraftInstallationService: WarcraftInstallationService,
   iconService: IconService,
-  addonProviderFactory: AddonProviderFactory
+  addonProviderFactory: AddonProviderFactory,
 ) {
   return async (): Promise<void> => {
     await wowupService.initializeLanguage();
@@ -52,7 +53,14 @@ export function initializeApp(
 }
 
 @NgModule({
-  declarations: [AppComponent, TitlebarComponent, FooterComponent, HorizontalTabsComponent, VerticalTabsComponent],
+  declarations: [
+    AppComponent,
+    TitlebarComponent,
+    FooterComponent,
+    HorizontalTabsComponent,
+    VerticalTabsComponent,
+    JmdShellComponent,
+  ],
   imports: [
     BrowserModule,
     FormsModule,
