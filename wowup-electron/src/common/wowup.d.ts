@@ -111,7 +111,6 @@ declare global {
     log;
     libs: {
       handlebars: any;
-      autoLaunch: any;
     };
     baseBgColor: string;
     platform: string;
