@@ -28,6 +28,8 @@ import {
 } from "../../../wowup-shell/contract/protocol-client";
 import { getShell } from "../../../wowup-shell/contract/shell-api";
 import { getAssetPath } from "../bundle-paths";
+import { isLinux } from "../platform";
+import { setLinuxAutostart } from "../services/linux-autostart";
 import { ipcHandle, IpcController } from "./ipc-controller";
 
 type UserDefaultType = "string" | "boolean" | "integer" | "float" | "double" | "url" | "array" | "dictionary";
@@ -39,6 +41,8 @@ export interface AppControllerLogger {
 
 /** App-wide os integration: versions, login item, protocol client, dialogs, shell, clipboard, quitting */
 export class AppController implements IpcController {
+  private _linuxAutostartUpdate = Promise.resolve();
+
   public constructor(
     private readonly _takePendingOpenUrls: () => string[],
     private readonly _log: AppControllerLogger,
@@ -59,6 +63,13 @@ export class AppController implements IpcController {
     ipcHandle(IPC_GET_LOGIN_ITEM_SETTINGS, () => app.getLoginItemSettings());
     ipcHandle(IPC_SET_LOGIN_ITEM_SETTINGS, (_evt, settings: Settings) => {
       this._log.info("[LoginItemSettings]", settings);
+      if (isLinux) {
+        // Startup and preference changes can request overlapping updates to the same desktop entry.
+        const update = () => setLinuxAutostart(settings, { name: app.getName(), executablePath: process.execPath });
+        this._linuxAutostartUpdate = this._linuxAutostartUpdate.then(update, update);
+        return this._linuxAutostartUpdate;
+      }
+
       app.setLoginItemSettings(settings);
     });
     ipcHandle(IPC_IS_DEFAULT_PROTOCOL_CLIENT, (_evt, protocol: string) => isDefaultProtocolClient(protocol));

@@ -87,7 +87,6 @@ try {
     window.baseBgColor = BASE_BG_COLOR;
     window.libs = {
       handlebars: require("handlebars"),
-      autoLaunch: require("auto-launch"),
     };
     window.userDataPath = USER_DATA_PATH;
     window.logPath = LOG_PATH;
