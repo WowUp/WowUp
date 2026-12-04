@@ -47,7 +47,7 @@
     ]
   },
   "linux": {
-    "icon": "electron-build/flatpak/",
+    "icon": "electron-build/icons-cf/",
     "target": ["AppImage"]
   },
   "flatpak": {
