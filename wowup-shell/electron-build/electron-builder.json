@@ -56,7 +56,7 @@
     }
   },
   "linux": {
-    "icon": "electron-build/flatpak/",
+    "icon": "electron-build/icons/",
     "target": ["AppImage"],
     "asarUnpack": "**/*.node"
   },
