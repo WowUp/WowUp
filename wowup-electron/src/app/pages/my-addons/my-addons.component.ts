@@ -1255,7 +1255,9 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
       .pipe(
         first(),
         map((data) => {
+          // Clear the count when nothing is installed so an earlier count is not left in the footer
           if (data.length === 0) {
+            this._sessionService.setContextText(this._tabIndexSrc.value, "");
             return;
           }
 
