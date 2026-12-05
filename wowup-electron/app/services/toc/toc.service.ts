@@ -13,6 +13,14 @@ import {
   stripLoadConditions,
 } from "wowup-lib-core";
 
+/**
+ * macOS writes "._<name>" AppleDouble files next to each file on drives without extended attributes (exFAT, FAT32,
+ * network shares). They carry metadata, not toc text, so "._MyAddon.toc" must not be read as a toc.
+ */
+export function isAppleDoubleFile(fileName: string): boolean {
+  return fileName.startsWith("._");
+}
+
 export class TocService {
   public async parse(tocPath: string): Promise<tocModels.Toc> {
     const fileName = path.basename(tocPath);
@@ -83,7 +91,9 @@ export class TocService {
   private async listTocFileNames(dirPath: string): Promise<string[]> {
     try {
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
-      return entries.filter((entry) => path.extname(entry.name).toLowerCase() === ".toc").map((entry) => entry.name);
+      return entries
+        .filter((entry) => path.extname(entry.name).toLowerCase() === ".toc" && !isAppleDoubleFile(entry.name))
+        .map((entry) => entry.name);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
         return [];

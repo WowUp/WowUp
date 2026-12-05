@@ -78,4 +78,15 @@ describe("TocService", () => {
     expect(classicToc.title).to.equal("GW2 UI Era");
     expect(anniversaryToc.title).to.equal("GW2 UI TBC");
   });
+
+  it("ignores macOS AppleDouble files next to the toc", async () => {
+    await writeToc("GW2_UI", "GW2_UI.toc", GW2_TOC);
+    // What macOS leaves on an exFAT drive: binary metadata under a "._" name
+    await writeToc("GW2_UI", "._GW2_UI.toc", "\u0000\u0005\u0016\u0007\u0000\u0002\u0000\u0000Mac OS X");
+
+    const tocs = await new TocService().getAllTocs(tempDir, ["GW2_UI"], WowClientType.Retail);
+
+    expect(tocs.map((toc) => toc.fileName)).to.deep.equal(["GW2_UI.toc"]);
+    expect(tocs[0].title).to.equal("GW2 UI Midnight");
+  });
 });
