@@ -9,6 +9,11 @@ updates:
       interval: "weekly"
     target-branch: "develop"
     open-pull-requests-limit: 10
+    ignore:
+      # Angular 17 requires zone.js ~0.14. Remove this when upgrading Angular,
+      # since newer Angular versions require a newer zone.js.
+      - dependency-name: "zone.js"
+        versions: [">=0.15.0"]
     groups:
       minor-and-patch:
         update-types:
