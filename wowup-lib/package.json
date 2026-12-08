@@ -48,7 +48,7 @@
     "typescript-eslint": "^8.34.0"
   },
   "dependencies": {
-    "markdown-it": "^13.0.1",
+    "markdown-it": "^15.0.3",
     "ts-custom-error": "^3.3.1"
   }
 }
