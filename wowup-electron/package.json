@@ -83,7 +83,7 @@
     "handlebars": "4.7.8",
     "lodash": "4.17.21",
     "minimist": "1.2.8",
-    "nanoid": "3.3.4",
+    "nanoid": "3.3.20",
     "protobufjs": "7.6.5",
     "pushy-electron": "1.0.11",
     "rxjs": "7.8.1",
