@@ -3,6 +3,8 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/wowup-electron"
+      - "/wowup-lib"
+      - "/wowup-shell"
     schedule:
       interval: "weekly"
     target-branch: "develop"
