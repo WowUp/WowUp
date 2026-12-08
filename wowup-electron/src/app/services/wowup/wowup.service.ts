@@ -436,23 +436,10 @@ export class WowUpService {
     const startMinimized = await this.getStartMinimized();
     const startWithSystem = await this.getStartWithSystem();
 
-    if (this._electronService.isLinux) {
-      const autoLauncher = new window.libs.autoLaunch({
-        name: "WowUp",
-        isHidden: startMinimized,
-      });
-
-      if (startWithSystem) {
-        autoLauncher.enable();
-      } else {
-        autoLauncher.disable();
-      }
-    } else {
-      await this._electronService.setLoginItemSettings({
-        openAtLogin: startWithSystem,
-        openAsHidden: this._electronService.isMac ? startMinimized : false,
-        args: this._electronService.isWin ? (startMinimized ? ["--hidden"] : []) : [],
-      });
-    }
+    await this._electronService.setLoginItemSettings({
+      openAtLogin: startWithSystem,
+      openAsHidden: this._electronService.isMac && startMinimized,
+      args: startMinimized && (this._electronService.isWin || this._electronService.isLinux) ? ["--hidden"] : [],
+    });
   }
 }
