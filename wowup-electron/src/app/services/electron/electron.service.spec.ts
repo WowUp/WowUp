@@ -22,12 +22,12 @@ describe("ElectronService", () => {
       return service.getAppOptions();
     }
 
-    it("quits after updating with the short -q flag", async () => {
+    it("parses the short -q flag as quit", async () => {
       const options = await getAppOptions(["WowUp.exe", "-q"]);
       expect(options.quit).toBeTrue();
     });
 
-    it("quits after updating with the long --quit flag", async () => {
+    it("parses the long --quit flag as quit", async () => {
       const options = await getAppOptions(["WowUp.exe", "--quit"]);
       expect(options.quit).toBeTrue();
     });
@@ -38,7 +38,7 @@ describe("ElectronService", () => {
       expect(options.hidden).toBeTrue();
     });
 
-    it("doesn't quit without a quit flag", async () => {
+    it("leaves quit off without a quit flag", async () => {
       const options = await getAppOptions(["WowUp.exe"]);
       expect(options.quit).toBeFalse();
     });
