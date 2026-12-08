@@ -1,7 +1,6 @@
 name: PR Tests
-# Lints and tests every package on pull requests into develop and master. Dependabot's security
-# updates target master (the default branch), its version updates target develop, so both are covered.
-# Runs without secrets, so it works the same for Dependabot and fork PRs.
+# Lints and tests every package on pull requests into develop (the default branch, which Dependabot
+# targets) and master (release PRs). Runs without secrets, so it works the same for Dependabot and fork PRs.
 
 on:
   pull_request:
