@@ -15,6 +15,13 @@ updates:
       - dependency-name: "zone.js"
         versions: [">=0.15.0"]
     groups:
+      # wowup-electron and wowup-shell must use the same Electron: the main-process
+      # type check loads both copies of its types and fails when the versions differ.
+      # Listed first so Electron updates land here, not in minor-and-patch.
+      electron:
+        patterns:
+          - "electron"
+        group-by: dependency-name
       minor-and-patch:
         update-types:
           - "minor"
