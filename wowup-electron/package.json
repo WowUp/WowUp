@@ -151,7 +151,7 @@
     "electron-reload": "2.0.0-alpha.1",
     "esbuild": "0.28.2",
     "eslint": "^8.57.0",
-    "eslint-config-prettier": "9.1.0",
+    "eslint-config-prettier": "10.1.9",
     "eslint-plugin-import": "2.32.0",
     "eslint-plugin-jsdoc": "46.5.1",
     "eslint-plugin-prefer-arrow": "1.2.3",
