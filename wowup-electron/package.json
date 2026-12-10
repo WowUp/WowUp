@@ -167,7 +167,7 @@
     "karma-electron": "7.3.0",
     "karma-jasmine": "5.1.0",
     "karma-jasmine-html-reporter": "2.3.0",
-    "markdown-it": "14.3.3",
+    "markdown-it": "15.0.3",
     "messageformat": "2.3.0",
     "mocha": "11.7.5",
     "ng-gallery": "11.0.0",
