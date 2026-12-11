@@ -136,7 +136,7 @@
     "@types/string-similarity": "4.0.2",
     "@types/uuid": "9.0.3",
     "@types/yauzl": "2.10.3",
-    "@typescript-eslint/eslint-plugin": "^7.2.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/eslint-plugin-tslint": "7.0.2",
     "@typescript-eslint/parser": "^7.2.0",
     "ag-grid-angular": "31.2.1",
