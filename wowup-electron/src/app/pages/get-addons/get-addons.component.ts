@@ -11,7 +11,7 @@ import * as _ from "lodash";
 import { BehaviorSubject, combineLatest, from, Observable, of, Subject } from "rxjs";
 import { catchError, filter, first, map, switchMap, takeUntil } from "rxjs/operators";
 
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, Component, ElementRef, Input, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { MatCheckboxChange } from "@angular/material/checkbox";
 import { MatDialog } from "@angular/material/dialog";
 import { MatMenuTrigger } from "@angular/material/menu";
@@ -69,6 +69,7 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
 
   @ViewChild("columnContextMenuTrigger") public columnContextMenu!: MatMenuTrigger;
   @ViewChild("drawer") public drawer!: MatDrawer;
+  @ViewChild("searchInput") public searchInput?: ElementRef<HTMLInputElement>;
 
   private readonly _destroy$ = new Subject<boolean>();
 
@@ -464,11 +465,16 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
         return;
       }
 
-      this.query = "";
-
       this.selectedInstallation = installation;
       this.selectedInstallationId = installation.id;
-      this.loadPopularAddons(this.selectedInstallation);
+
+      // Keep the search text when switching clients, so the same search runs for the new client
+      if (this.query) {
+        this.onSearch();
+        this.selectSearchText();
+      } else {
+        this.loadPopularAddons(this.selectedInstallation);
+      }
     });
 
     this._addonService.addonRemoved$.pipe(takeUntil(this._destroy$)).subscribe(() => {
@@ -506,6 +512,11 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
     } else {
       this.loadPopularAddons(this.selectedInstallation);
     }
+  }
+
+  /** Select the search text, so the user can run the same search again or just start typing a new one */
+  private selectSearchText(): void {
+    window.setTimeout(() => this.searchInput?.nativeElement.select());
   }
 
   public onClearSearch(): void {
