@@ -1,0 +1,103 @@
+name: PR Tests
+# Lints and tests every package on pull requests into develop (the default branch, which Dependabot
+# targets) and master (release PRs). Runs without secrets, so it works the same for Dependabot and fork PRs.
+
+on:
+  pull_request:
+    branches: [develop, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lib:
+    name: wowup-lib
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wowup-lib
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: wowup-lib/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  app:
+    name: wowup-shell + wowup-electron
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            wowup-lib/package-lock.json
+            wowup-shell/package-lock.json
+            wowup-electron/package-lock.json
+
+      # wowup-electron depends on the built wowup-lib-core (file:../wowup-lib)
+      - name: Build wowup-lib
+        working-directory: wowup-lib
+        run: |
+          npm ci
+          npm run build
+
+      # Also builds the native addon (node-gyp), which the main-process tests load
+      - name: Install wowup-shell
+        working-directory: wowup-shell
+        run: npm ci
+
+      - name: Lint wowup-shell
+        working-directory: wowup-shell
+        run: npm run lint
+
+      - name: Test wowup-shell
+        working-directory: wowup-shell
+        run: npm test
+
+      - name: Install wowup-electron
+        working-directory: wowup-electron
+        run: npm ci
+
+      # npm skips Electron's own install script, and Ubuntu runners block the unprivileged user
+      # namespaces Electron's sandbox would otherwise use, so the karma Electron launcher aborts
+      # unless the setuid helper is set up the way it asks.
+      - name: Install Electron and configure its sandbox
+        working-directory: wowup-electron
+        run: |
+          node node_modules/electron/install.js
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
+      - name: Lint wowup-electron
+        working-directory: wowup-electron
+        run: npm run lint
+
+      - name: Test main process
+        working-directory: wowup-electron
+        run: npm run test:main
+
+      - name: Test scripts
+        working-directory: wowup-electron
+        run: npm run test:scripts
+
+      - name: Test renderer (includes locales)
+        working-directory: wowup-electron
+        run: |
+          sudo apt-get install -y xvfb
+          xvfb-run --auto-servernum npx ng test --watch=false
