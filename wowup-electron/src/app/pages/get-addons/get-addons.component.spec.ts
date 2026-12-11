@@ -37,8 +37,12 @@ describe("GetAddonsComponent", () => {
   let snackbarService: SnackbarService;
   let warcraftInstallationService: WarcraftInstallationService;
   let addonProviderService: any;
+  let selectedHomeTabSrc: BehaviorSubject<number>;
+  let selectedWowInstallationSrc: BehaviorSubject<WowInstallation | undefined>;
 
   beforeEach(async () => {
+    selectedHomeTabSrc = new BehaviorSubject(0);
+    selectedWowInstallationSrc = new BehaviorSubject<WowInstallation | undefined>(undefined);
     wowUpServiceSpy = jasmine.createSpyObj("WowUpService", [""], {
       getGetAddonsHiddenColumns: () => Promise.resolve([]),
     });
@@ -60,7 +64,8 @@ describe("GetAddonsComponent", () => {
         },
       },
       {
-        selectedHomeTab$: new BehaviorSubject(0).asObservable(),
+        selectedHomeTab$: selectedHomeTabSrc.asObservable(),
+        selectedWowInstallation$: selectedWowInstallationSrc.asObservable(),
       }
     );
     warcraftServiceSpy = jasmine.createSpyObj("WarcraftService", [""], {
@@ -134,5 +139,56 @@ describe("GetAddonsComponent", () => {
 
   it("should create", () => {
     expect(component).toBeTruthy();
+  });
+
+  describe("switching clients", () => {
+    const makeInstallation = (id: string, clientType: WowClientType): WowInstallation => ({
+      defaultAddonChannelType: AddonChannelType.Stable,
+      id,
+      clientType,
+      location: `C:/fake_wow/${id}`,
+      label: id,
+      displayName: id,
+      defaultAutoUpdate: false,
+      selected: true,
+    });
+
+    let onSearchSpy: jasmine.Spy;
+    let loadPopularSpy: jasmine.Spy;
+
+    beforeEach(() => {
+      sessionServiceSpy.setContextText = jasmine.createSpy("setContextText");
+      addonServiceSpy.addonRemoved$ = new Subject<string>();
+      wowUpServiceSpy.preferenceChange$ = new Subject<unknown>();
+      onSearchSpy = spyOn(component, "onSearch");
+      loadPopularSpy = spyOn(component as any, "loadPopularAddons");
+
+      // Open the Get Addons tab so the component subscribes to the selected installation
+      component.tabIndex = 1;
+      selectedHomeTabSrc.next(1);
+      selectedWowInstallationSrc.next(makeInstallation("retail", WowClientType.Retail));
+      onSearchSpy.calls.reset();
+      loadPopularSpy.calls.reset();
+    });
+
+    it("keeps the search text and runs the same search for the new client", () => {
+      component.query = "deadly boss mods";
+
+      selectedWowInstallationSrc.next(makeInstallation("classic", WowClientType.ClassicEra));
+
+      expect(component.query).toBe("deadly boss mods");
+      expect(component.selectedInstallationId).toBe("classic");
+      expect(onSearchSpy).toHaveBeenCalledTimes(1);
+      expect(loadPopularSpy).not.toHaveBeenCalled();
+    });
+
+    it("loads popular addons for the new client when there is no search text", () => {
+      component.query = "";
+
+      selectedWowInstallationSrc.next(makeInstallation("classic", WowClientType.ClassicEra));
+
+      expect(onSearchSpy).not.toHaveBeenCalled();
+      expect(loadPopularSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });
