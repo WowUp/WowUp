@@ -21,6 +21,7 @@ const CHANGELOGS: ChangeLog[] = [
     <h4>Changes</h4>
     <ul>
     <li>Addon scanning, installing and provider lookups now run in WowUp's background process instead of its window</li>
+    <li>Update Electron to 43.9.2</li>
     </ul>
     <h4>Fixes</h4>
     <ul>
