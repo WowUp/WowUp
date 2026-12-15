@@ -42,7 +42,7 @@ describe("TocService", () => {
     const toc = await new TocService().parse(path.join(tempDir, "GW2_UI", "GW2_UI.toc"));
 
     expect(toc.title).to.equal("GW2 UI Midnight");
-    expect(toc.dependencyList.map((dep) => dep.trim())).to.deep.equal(["Core", "Data"]);
+    expect(toc.dependencyList).to.deep.equal(["Core", "Data"]);
   });
 
   it("resolves a title for each game type", async () => {

@@ -100,7 +100,10 @@ export class TocService {
     const dependencies = this.getValue(tocModels.TOC_DEPENDENCIES, tocText);
     const requiredDeps = this.getValue(tocModels.TOC_REQUIRED_DEPS, tocText);
 
-    const deps = [...dependencies.split(","), ...requiredDeps.split(",")].filter((dep) => !!dep);
+    // "## Dependencies: Core, Data" lists "Data" with a leading space, which would never match a folder name
+    const deps = [...dependencies.split(","), ...requiredDeps.split(",")]
+      .map((dep) => dep.trim())
+      .filter((dep) => !!dep);
 
     return deps;
   }
