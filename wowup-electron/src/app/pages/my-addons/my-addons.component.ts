@@ -1164,7 +1164,12 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
           }) as string,
         );
 
-        await this._addonService.updateAddon(addon);
+        // One failed addon must not stop the rest of the queue, its error is already reported by the install flow
+        try {
+          await this._addonService.updateAddon(addon);
+        } catch (e) {
+          console.error(`Failed to update ${addon.name}`, e);
+        }
       }
 
       await this.loadAddons();
