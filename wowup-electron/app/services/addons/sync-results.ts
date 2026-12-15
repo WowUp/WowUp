@@ -36,7 +36,15 @@ const createAddonDependency = (dependency: AddonSearchResultDependency) => ({
  */
 export function applyAddonSync(request: ApplyAddonSyncRequest, log: SyncLog): SyncOutcome {
   const { addons, providerName, searchResults, failures } = request;
-  const changed = new Set<Addon>();
+
+  // Each touched addon as it was before the sync, so only the ones it really altered get saved:
+  // most syncs find nothing new, and every save rewrites the whole addon store
+  const before = new Map<Addon, string>();
+  const touch = (addon: Addon) => {
+    if (!before.has(addon)) {
+      before.set(addon, JSON.stringify(addon));
+    }
+  };
 
   const failureAddonNames = failures.map((failure) => {
     const addon = failure.addonId
@@ -44,10 +52,10 @@ export function applyAddonSync(request: ApplyAddonSyncRequest, log: SyncLog): Sy
       : undefined;
 
     if (failure.warningType !== undefined && addon !== undefined) {
-      addon.warningType = failure.warningType;
       if (addon.id) {
-        changed.add(addon);
+        touch(addon);
       }
+      addon.warningType = failure.warningType;
     }
 
     return addon?.name;
@@ -61,7 +69,7 @@ export function applyAddonSync(request: ApplyAddonSyncRequest, log: SyncLog): Sy
       continue;
     }
 
-    changed.add(addon);
+    touch(addon);
 
     const latestFile = getLatestFile(result, addon.channelType);
     if (!latestFile) {
@@ -138,5 +146,7 @@ export function applyAddonSync(request: ApplyAddonSyncRequest, log: SyncLog): Sy
     addon.externalUrl = result.externalUrl;
   }
 
-  return { addons, changed: [...changed], failureAddonNames, noFileAddons };
+  const changed = [...before].filter(([addon, json]) => JSON.stringify(addon) !== json).map(([addon]) => addon);
+
+  return { addons, changed, failureAddonNames, noFileAddons };
 }
