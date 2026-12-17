@@ -15,6 +15,7 @@ import { ADDON_PROVIDER_UNKNOWN } from "../../../src/common/constants";
 import { AddonScanEvent, AddonScanRequest, FolderScanResults } from "../../../src/common/models/addon-scan";
 import { ProviderLookup } from "../addon-providers/addon-provider-registry";
 import { AddonRepository } from "./addon-repository";
+import { FakeAddonStore } from "./addon-store-test-helpers";
 import { AddonSyncDeps, AddonSyncService } from "./addon-sync.service";
 
 const silentLog = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -108,7 +109,7 @@ function createAddon(overrides: Partial<Addon> = {}): Addon {
 }
 
 describe("AddonSyncService", () => {
-  let store: Map<string, unknown>;
+  let store: FakeAddonStore;
   let folders: AddonFolder[];
   let gitFolders: string[];
   let fingerprintRequests: AddonScanRequest[];
@@ -126,7 +127,7 @@ describe("AddonSyncService", () => {
   }
 
   beforeEach(() => {
-    store = new Map();
+    store = new FakeAddonStore();
     folders = [];
     gitFolders = [];
     fingerprintRequests = [];
@@ -154,13 +155,11 @@ describe("AddonSyncService", () => {
       getFingerprints: (request) => {
         fingerprintRequests.push(request);
         return Promise.resolve(
-          request.filePaths.map(
-            (path): FolderScanResults => ({
-              path,
-              wowup: { folderName: path, fingerprint: `wowup:${path}` } as any,
-              curseforge: { folderName: path, fingerprint: `cf:${path}` } as any,
-            }),
-          ),
+          request.filePaths.map((path): FolderScanResults => ({
+            path,
+            wowup: { folderName: path, fingerprint: `wowup:${path}` } as any,
+            curseforge: { folderName: path, fingerprint: `cf:${path}` } as any,
+          })),
         );
       },
       getLatestDirUpdateTime: () => Promise.resolve(Date.parse("2026-01-01")),
@@ -525,6 +524,37 @@ describe("AddonSyncService", () => {
 
       expect(store.has("new")).to.equal(false);
       expect(applied.addons[0]).to.include({ id: "new", warningType: AddonWarningType.MissingOnProvider });
+    });
+
+    it("reads the store once and writes it at most once, however many addons it syncs", () => {
+      const ids = ["a", "b", "c", "d"];
+      for (const id of ids) {
+        store.set(id, createAddon({ id, externalId: `ext-${id}` }));
+      }
+      store.resetCounts();
+
+      service.applySync({
+        providerName: "Curse",
+        addons: ids.map((id) => createAddon({ id, externalId: `ext-${id}` })),
+        searchResults: [],
+        failures: ids.map((id) => missing(`ext-${id}`)),
+      });
+
+      expect({ reads: store.reads, writes: store.writes }).to.deep.equal({ reads: 2, writes: 1 });
+    });
+
+    it("doesn't rewrite the store when the sync changed nothing", () => {
+      store.set("a", createAddon({ id: "a", warningType: AddonWarningType.MissingOnProvider }));
+      store.resetCounts();
+
+      service.applySync({
+        providerName: "Curse",
+        addons: [createAddon({ id: "a" })],
+        searchResults: [],
+        failures: [missing("1001")],
+      });
+
+      expect(store.writes).to.equal(0);
     });
   });
 });
