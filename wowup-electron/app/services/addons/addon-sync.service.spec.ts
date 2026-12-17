@@ -417,6 +417,52 @@ describe("AddonSyncService", () => {
       expect(addons.map((a) => a.id)).to.deep.equal(["m"]);
     });
 
+    it("matches a load-on-demand folder's dependencies whatever their case, ignoring Blizzard's", async () => {
+      const matched = createFolder("Baganator", { matchingAddon: createAddon({ id: "m" }) });
+      const lod = createFolder("Baganator_Bank", {
+        tocs: [
+          createToc("Baganator_Bank.toc", { loadOnDemand: "1", dependencyList: ["baganator", "Blizzard_Professions"] }),
+        ],
+      });
+
+      const addons = await complete([matched, lod], false);
+
+      expect(addons.map((a) => a.id)).to.deep.equal(["m"]);
+    });
+
+    it("keeps a load-on-demand addon that only depends on Blizzard's, with nothing missing", async () => {
+      const lod = createFolder("PatronOffers", {
+        tocs: [createToc("PatronOffers.toc", { loadOnDemand: "1", dependencyList: ["Blizzard_Professions"] })],
+      });
+
+      const addons = await complete([lod], false);
+
+      expect(addons).to.have.length(1);
+      expect(addons[0]).to.include({
+        name: "PatronOffers",
+        providerName: ADDON_PROVIDER_UNKNOWN,
+        isLoadOnDemand: true,
+      });
+      expect(addons[0].missingDependencies).to.deep.equal([]);
+    });
+
+    it("lists only the dependencies no folder provides as missing", async () => {
+      const lod = createFolder("Orphan_Module", {
+        tocs: [
+          createToc("Orphan_Module.toc", {
+            loadOnDemand: "1",
+            dependencyList: ["Orphan", "LibStub", "Blizzard_Professions"],
+          }),
+        ],
+      });
+
+      // LibStub is installed but nothing matched it, so it isn't missing
+      const addons = await complete([lod, createFolder("LibStub")], false);
+
+      const orphan = addons.find((a) => a.name === "Orphan_Module");
+      expect(orphan?.missingDependencies).to.deep.equal(["Orphan"]);
+    });
+
     it("puts every addon on the installation's channel and drops stale changelogs", async () => {
       store.set("gh", createAddon({ id: "gh", providerName: "GitHub", latestChangelog: "old" }));
 

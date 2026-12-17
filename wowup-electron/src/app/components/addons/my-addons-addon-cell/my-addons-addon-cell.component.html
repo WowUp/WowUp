@@ -44,7 +44,7 @@
         >
           <mat-icon class="auto-update-icon" svgIcon="fas:link"></mat-icon>
         </div>
-        <div *ngIf="isLoadOnDemand$ | async" class="mr-2">
+        <div *ngIf="hasMissingDependencies$ | async" class="mr-2">
           <mat-icon
             class="auto-update-icon text-warning"
             [matTooltip]="'PAGES.MY_ADDONS.REQUIRED_DEPENDENCY_MISSING_TOOLTIP' | translate"
