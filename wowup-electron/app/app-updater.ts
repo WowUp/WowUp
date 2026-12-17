@@ -148,9 +148,10 @@ class AppUpdater {
         state: AppUpdateState.UpdateNotAvailable,
       };
 
-      // electron-updater skips releases that need a newer OS and reports them as not available
+      // electron-updater skips releases that need a newer OS and reports them as not available; only a newer release
+      // counts, as an older one wouldn't be installed anyway
       if (
-        info.version !== autoUpdater.currentVersion.version &&
+        autoUpdater.currentVersion.compare(info.version) < 0 &&
         isUpdateUnsupportedOnOs(info.minimumSystemVersion, os.release())
       ) {
         log.info(`WowUp ${info.version} needs OS ${info.minimumSystemVersion ?? ""}, this is ${os.release()}`);
