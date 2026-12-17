@@ -62,7 +62,7 @@
     "ow:test:customprotocol:": "npx ow-electron ../wowup-shell --bundle-dir=app-build/bundle \"curseforge://install?addonId=14154&fileId=4073235\"",
     "version": "conventional-changelog -i CHANGELOG.md -s -r 0 && git add CHANGELOG.md",
     "lint": "ng lint",
-    "i18n": "sync-i18n --files ./src/assets/i18n/*.json --primary en --space 2 --finalnewline --lineendings CRLF --languages cs de es fr it nb pt ru zh zh-TW ko pl",
+    "i18n": "sync-i18n --files ./src/assets/i18n/*.json --primary en --space 2 --finalnewline --lineendings CRLF --languages cs de es fr it nb pt ru tr zh zh-TW ko pl",
     "check-i18n": "npm run i18n -- --check",
     "pretty": "npx prettier --write . && ng lint --fix",
     "find-broken-test": "node ./test-fixer.js --find-break",
