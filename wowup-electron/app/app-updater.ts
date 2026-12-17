@@ -18,6 +18,7 @@ import {
 } from "../src/common/wowup/models";
 import { WowUpReleaseChannelType } from "../src/common/wowup/wowup-release-channel-type";
 import { getWowUpReleaseChannelPreference } from "./preferences";
+import { getAppImagePath, replaceAppImage } from "./services/app-image-update";
 
 /** How long "Later" can put off restarting into a downloaded bundle, so few installs stay on old versions */
 const BUNDLE_RESTART_DEADLINE_MS = 6 * 60 * 60 * 1000;
@@ -32,6 +33,9 @@ function getBundleChannel(channel: WowUpReleaseChannelType): string {
 // downloads newer app bundles, which load on the next start. See SHELL_BUNDLE_PLAN.md.
 class AppUpdater {
   private _win: BrowserWindow;
+  private readonly _appImage = getAppImagePath();
+  private _downloadedAppImage: string | undefined;
+  private _installingAppImage = false;
   private _bundleUpdate: BundleUpdateEvent | undefined;
   private _bundleRestartDeadline: number | undefined;
 
@@ -65,12 +69,21 @@ class AppUpdater {
     ipcMain.handle(IPC_BUNDLE_UPDATE_GET, () => this._bundleUpdate ?? null);
 
     ipcMain.on(IPC_BUNDLE_UPDATE_RESTART, () => {
-      getShell().updates.restart();
+      if (this._appImage) {
+        this.relaunchAppImage(this._appImage);
+      } else {
+        getShell().updates.restart();
+      }
     });
 
-    // Used this solution for Mac support
-    // https://github.com/electron-userland/electron-builder/issues/1604#issuecomment-372091881
     ipcMain.on(IPC_APP_INSTALL_UPDATE, () => {
+      if (this._appImage) {
+        this.installAppImage(this._appImage).catch((error) => this.reportUpdateError(error));
+        return;
+      }
+
+      // Used this solution for Mac support
+      // https://github.com/electron-userland/electron-builder/issues/1604#issuecomment-372091881
       app.removeAllListeners("window-all-closed");
       const browserWindows = BrowserWindow.getAllWindows();
       browserWindows.forEach(function (browserWindow) {
@@ -84,6 +97,27 @@ class AppUpdater {
       log.info(`set-release-channel: allowPreRelease = ${autoUpdater.allowPrerelease.toString()}`);
       getShell().updates.setChannel(getBundleChannel(channel));
     });
+  }
+
+  private async installAppImage(appImage: string): Promise<void> {
+    if (!this._downloadedAppImage || this._installingAppImage) {
+      return;
+    }
+
+    this._installingAppImage = true;
+    try {
+      await replaceAppImage(this._downloadedAppImage, appImage);
+      this.relaunchAppImage(appImage);
+    } catch (error) {
+      this._installingAppImage = false;
+      throw error;
+    }
+  }
+
+  private relaunchAppImage(appImage: string): void {
+    // Wait for this process to release the single-instance lock, then open the persistent AppImage file.
+    app.relaunch({ execPath: appImage, args: [] });
+    app.quit();
   }
 
   private initBundleUpdates() {
@@ -121,6 +155,10 @@ class AppUpdater {
     autoUpdater.logger = log;
     autoUpdater.autoDownload = true;
     autoUpdater.allowPrerelease = getWowUpReleaseChannelPreference() === WowUpReleaseChannelType.Beta;
+    if (this._appImage) {
+      // Apply the in-place replacement when the user confirms the update.
+      autoUpdater.autoInstallOnAppQuit = false;
+    }
 
     autoUpdater.on("checking-for-update", () => {
       log.info("autoUpdater checking-for-update");
@@ -158,7 +196,10 @@ class AppUpdater {
       this._win?.webContents?.send(IPC_APP_UPDATE_STATE, evt);
     });
 
-    autoUpdater.on("update-downloaded", () => {
+    autoUpdater.on("update-downloaded", (update) => {
+      if (this._appImage) {
+        this._downloadedAppImage = update.downloadedFile;
+      }
       log.info("autoUpdater update-downloaded");
       const evt: AppUpdateEvent = {
         state: AppUpdateState.Downloaded,
@@ -167,15 +208,17 @@ class AppUpdater {
       this._win?.webContents?.send(IPC_APP_UPDATE_STATE, evt);
     });
 
-    autoUpdater.on("error", (e) => {
-      log.error("autoUpdater error", e);
-      const evt: AppUpdateEvent = {
-        state: AppUpdateState.Error,
-        error: e.toString(),
-      };
+    autoUpdater.on("error", (error) => this.reportUpdateError(error));
+  }
 
-      this._win?.webContents?.send(IPC_APP_UPDATE_STATE, evt);
-    });
+  private reportUpdateError(error: unknown): void {
+    log.error("autoUpdater error", error);
+    const evt: AppUpdateEvent = {
+      state: AppUpdateState.Error,
+      error: String(error),
+    };
+
+    this._win?.webContents?.send(IPC_APP_UPDATE_STATE, evt);
   }
 }
 
