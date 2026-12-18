@@ -516,7 +516,21 @@ export class GetAddonsComponent implements OnInit, OnDestroy {
 
   /** Select the search text, so the user can run the same search again or just start typing a new one */
   private selectSearchText(): void {
-    window.setTimeout(() => this.searchInput?.nativeElement.select());
+    // onSearch disables the search input while the search runs, and a disabled input cannot take focus,
+    // so wait until the controls are enabled again and only select while Get Addons is the open tab
+    this._sessionService.enableControls$
+      .pipe(
+        filter((enabled) => enabled),
+        first(),
+        takeUntil(this._destroy$),
+      )
+      .subscribe(() => {
+        window.setTimeout(() => {
+          if (this._isSelectedTab) {
+            this.searchInput?.nativeElement.select();
+          }
+        });
+      });
   }
 
   public onClearSearch(): void {
