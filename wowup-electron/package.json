@@ -147,7 +147,7 @@
     "curseforge-v2": "1.6.0",
     "del": "7.1.0",
     "dotenv": "16.4.5",
-    "electron": "43.9.2",
+    "electron": "45.6.1",
     "electron-reload": "2.0.0-alpha.1",
     "esbuild": "0.28.2",
     "eslint": "^8.57.0",
