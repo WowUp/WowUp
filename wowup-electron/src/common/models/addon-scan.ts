@@ -58,6 +58,22 @@ export type AddonScanEvent = { installationId: string } & (
   | { type: "complete" }
 );
 
+/**
+ * Sent on IPC_ADDON_SYNC_EVENT as a sync of every installation runs, once per sync however many
+ * callers share it. `syncError` is a provider that failed for an installation (`error` set), an addon
+ * it reported a failure for (`addonName` and `error`), or an addon it returned no file for
+ * (`addonName`, no `error`).
+ */
+export type AddonSyncEvent = { type: "start" } | AddonSyncErrorEvent | { type: "complete" };
+
+export interface AddonSyncErrorEvent {
+  type: "syncError";
+  providerName: string;
+  installationId?: string;
+  addonName?: string;
+  error?: SerializedProviderError;
+}
+
 /** What a provider reported against one of its addon ids instead of a result */
 export interface AddonSyncFailure {
   addonId?: string;

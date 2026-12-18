@@ -5,14 +5,24 @@ import {
   AddonChannelType,
   AddonProvider,
   AddonFolder,
+  AddonSearchResult,
   AddonWarningType,
+  GetAllBatchResult,
+  GetAllResult,
+  SourceRemovedAddonError,
   Toc,
   WowClientType,
   WowInstallation,
 } from "wowup-lib-core";
 
 import { ADDON_PROVIDER_UNKNOWN } from "../../../src/common/constants";
-import { AddonScanEvent, AddonScanRequest, FolderScanResults } from "../../../src/common/models/addon-scan";
+import {
+  AddonScanEvent,
+  AddonScanRequest,
+  AddonSyncErrorEvent,
+  AddonSyncEvent,
+  FolderScanResults,
+} from "../../../src/common/models/addon-scan";
 import { ProviderLookup } from "../addon-providers/addon-provider-registry";
 import { AddonRepository } from "./addon-repository";
 import { FakeAddonStore } from "./addon-store-test-helpers";
@@ -28,10 +38,16 @@ interface FakeProvider {
   matches?: Record<string, Addon>;
   error?: Error;
   offered: string[][];
+  canBatchFetch?: boolean;
+  /** The sync answer; a throw fails the whole request */
+  getAll?: (installation: WowInstallation, addonIds: string[]) => Promise<GetAllResult>;
+  getAllBatch?: (installations: WowInstallation[], addonIds: string[]) => Promise<GetAllBatchResult>;
+  /** Each sync request: the installation (undefined for a batch) and the ids asked about */
+  syncCalls: Array<{ installationId?: string; addonIds: string[] }>;
 }
 
 function fakeProvider(name: string, options: Partial<FakeProvider> = {}): FakeProvider {
-  return { name, enabled: true, allowReScan: true, offered: [], ...options };
+  return { name, enabled: true, allowReScan: true, offered: [], syncCalls: [], ...options };
 }
 
 function lookupOf(providers: FakeProvider[]): ProviderLookup {
@@ -51,6 +67,17 @@ function lookupOf(providers: FakeProvider[]): ProviderLookup {
           }
         }
         return Promise.resolve();
+      },
+      canBatchFetch: fake.canBatchFetch === true,
+      getAll: (inst: WowInstallation, addonIds: string[]) => {
+        fake.syncCalls.push({ installationId: inst.id, addonIds });
+        return fake.getAll ? fake.getAll(inst, addonIds) : Promise.resolve({ searchResults: [], errors: [] });
+      },
+      getAllBatch: (installations: WowInstallation[], addonIds: string[]) => {
+        fake.syncCalls.push({ addonIds });
+        return fake.getAllBatch
+          ? fake.getAllBatch(installations, addonIds)
+          : Promise.resolve({ installationResults: {}, errors: {} });
       },
     }) as unknown as AddonProvider;
 
@@ -121,6 +148,8 @@ describe("AddonSyncService", () => {
   let providers: FakeProvider[];
   let lookup: ProviderLookup | undefined;
   let events: AddonScanEvent[];
+  let syncEvents: AddonSyncEvent[];
+  let installations: WowInstallation[];
 
   function stored(): Addon[] {
     return [...store.values()] as Addon[];
@@ -139,10 +168,12 @@ describe("AddonSyncService", () => {
     providers = [fakeProvider("Curse"), fakeProvider("WowInterface"), fakeProvider("GitHub", { allowReScan: false })];
     lookup = lookupOf(providers);
     events = [];
+    syncEvents = [];
+    installations = [installation];
 
     const deps: AddonSyncDeps = {
       repository: new AddonRepository(store as unknown as Store),
-      getInstallations: () => [installation],
+      getInstallations: () => installations,
       getAddonFolderPath: () => "AddOns",
       listAddons: async (addonFolderPath, scanSymlinks) => {
         listCalls.push([addonFolderPath, scanSymlinks]);
@@ -166,6 +197,7 @@ describe("AddonSyncService", () => {
       newId: () => `id-${++idCt}`,
       getProviders: () => lookup,
       onScanEvent: (event) => events.push(event),
+      onSyncEvent: (event) => syncEvents.push(event),
       log: silentLog,
     };
     service = new AddonSyncService(deps);
@@ -601,6 +633,229 @@ describe("AddonSyncService", () => {
       });
 
       expect(store.writes).to.equal(0);
+    });
+  });
+
+  describe("syncAll", () => {
+    const classic: WowInstallation = { ...installation, id: "install-2", displayName: "Classic" };
+
+    function searchResult(overrides: Partial<AddonSearchResult> = {}): AddonSearchResult {
+      return {
+        externalId: "1001",
+        name: "Baganator",
+        author: "plusmouse",
+        thumbnailUrl: "",
+        externalUrl: "https://example.test/baganator",
+        providerName: "Curse",
+        downloadCount: 100,
+        files: [
+          {
+            externalId: "5001",
+            channelType: AddonChannelType.Stable,
+            version: "2.0.0",
+            folders: ["Baganator"],
+            gameVersion: "110200",
+            downloadUrl: "https://example.test/baganator.zip",
+            releaseDate: new Date("2026-09-01"),
+            dependencies: [],
+          },
+        ],
+        ...overrides,
+      } as AddonSearchResult;
+    }
+
+    function useProviders(...fakes: FakeProvider[]) {
+      providers = fakes;
+      lookup = lookupOf(providers);
+    }
+
+    const syncErrors = () => syncEvents.filter((e) => e.type === "syncError");
+
+    it("asks each standard provider about its own addons, per installation, and saves the answer", async () => {
+      installations = [installation, classic];
+      store.set("a", createAddon({ id: "a", externalId: "1001" }));
+      store.set("b", createAddon({ id: "b", externalId: "2002", installationId: classic.id }));
+      store.set("c", createAddon({ id: "c", externalId: "3003", providerName: "WowInterface" }));
+      const curse = fakeProvider("Curse", {
+        getAll: (inst) =>
+          Promise.resolve({
+            searchResults: inst.id === installation.id ? [searchResult()] : [],
+            errors: [],
+          }),
+      });
+      useProviders(curse);
+
+      await service.syncAll();
+
+      expect(curse.syncCalls).to.deep.equal([
+        { installationId: installation.id, addonIds: ["1001"] },
+        { installationId: classic.id, addonIds: ["2002"] },
+      ]);
+      expect((store.get("a") as Addon).latestVersion).to.equal("2.0.0");
+      expect(syncEvents.map((e) => e.type)).to.deep.equal(["start", "complete"]);
+    });
+
+    it("asks a batch provider once across every installation and applies each installation's answer", async () => {
+      installations = [installation, classic];
+      store.set("a", createAddon({ id: "a", providerName: "Hub", externalId: "1001" }));
+      store.set("b", createAddon({ id: "b", providerName: "Hub", externalId: "2002", installationId: classic.id }));
+      const hub = fakeProvider("Hub", {
+        canBatchFetch: true,
+        getAllBatch: () =>
+          Promise.resolve({
+            installationResults: { [classic.id]: [searchResult({ externalId: "2002", providerName: "Hub" })] },
+            errors: { [installation.id]: [new SourceRemovedAddonError("1001")] },
+          }),
+      });
+      useProviders(hub);
+
+      await service.syncAll();
+
+      expect(hub.syncCalls).to.deep.equal([{ addonIds: ["1001", "2002"] }]);
+      expect((store.get("a") as Addon).warningType).to.equal(AddonWarningType.MissingOnProvider);
+      expect((store.get("b") as Addon).latestVersion).to.equal("2.0.0");
+      expect(syncErrors()).to.have.length(1);
+      expect(syncErrors()[0]).to.deep.include({
+        providerName: "Hub",
+        installationId: installation.id,
+        addonName: "Baganator",
+      });
+    });
+
+    it("runs the batch providers before the standard ones", async () => {
+      store.set("a", createAddon({ id: "a" }));
+      store.set("h", createAddon({ id: "h", providerName: "Hub", externalId: "9" }));
+      const order: string[] = [];
+      const curse = fakeProvider("Curse", {
+        getAll: () => (order.push("Curse"), Promise.resolve({ searchResults: [], errors: [] })),
+      });
+      const hub = fakeProvider("Hub", {
+        canBatchFetch: true,
+        getAllBatch: () => (order.push("Hub"), Promise.resolve({ installationResults: {}, errors: {} })),
+      });
+      useProviders(curse, hub);
+
+      await service.syncAll();
+
+      expect(order).to.deep.equal(["Hub", "Curse"]);
+    });
+
+    it("skips ignored addons and disabled providers", async () => {
+      store.set("a", createAddon({ id: "a", isIgnored: true }));
+      store.set("b", createAddon({ id: "b", externalId: "2002" }));
+      store.set("c", createAddon({ id: "c", providerName: "WowInterface", externalId: "3003" }));
+      const curse = fakeProvider("Curse");
+      const wowi = fakeProvider("WowInterface", { enabled: false });
+      useProviders(curse, wowi);
+
+      await service.syncAll();
+
+      expect(curse.syncCalls).to.deep.equal([{ installationId: installation.id, addonIds: ["2002"] }]);
+      expect(wowi.syncCalls).to.deep.equal([]);
+    });
+
+    it("doesn't ask a provider that has no addons to sync", async () => {
+      store.set("a", createAddon({ id: "a", providerName: "WowInterface" }));
+      const curse = fakeProvider("Curse");
+      const hub = fakeProvider("Hub", { canBatchFetch: true });
+      useProviders(curse, hub);
+
+      await service.syncAll();
+
+      expect(curse.syncCalls).to.deep.equal([]);
+      expect(hub.syncCalls).to.deep.equal([]);
+    });
+
+    it("reports a provider that fails and still syncs the others", async () => {
+      store.set("a", createAddon({ id: "a" }));
+      store.set("c", createAddon({ id: "c", providerName: "WowInterface", externalId: "3003" }));
+      const curse = fakeProvider("Curse", { getAll: () => Promise.reject(new Error("down")) });
+      const wowi = fakeProvider("WowInterface", {
+        getAll: () =>
+          Promise.resolve({
+            searchResults: [searchResult({ externalId: "3003", providerName: "WowInterface" })],
+            errors: [],
+          }),
+      });
+      useProviders(curse, wowi);
+
+      await service.syncAll();
+
+      expect((store.get("c") as Addon).latestVersion).to.equal("2.0.0");
+      expect(syncErrors()).to.have.length(1);
+      const failure = syncErrors()[0] as AddonSyncErrorEvent;
+      expect(failure).to.deep.include({ providerName: "Curse", installationId: installation.id });
+      expect(failure.error?.message).to.equal("down");
+      expect(syncEvents[syncEvents.length - 1].type).to.equal("complete");
+    });
+
+    it("logs a failed batch request without reporting it, as the renderer did", async () => {
+      store.set("h", createAddon({ id: "h", providerName: "Hub" }));
+      useProviders(fakeProvider("Hub", { canBatchFetch: true, getAllBatch: () => Promise.reject(new Error("down")) }));
+
+      await service.syncAll();
+
+      expect(syncErrors()).to.deep.equal([]);
+    });
+
+    it("reports an addon the provider returned no file for", async () => {
+      store.set("a", createAddon({ id: "a" }));
+      useProviders(
+        fakeProvider("Curse", {
+          getAll: () => Promise.resolve({ searchResults: [searchResult({ files: [] })], errors: [] }),
+        }),
+      );
+
+      await service.syncAll();
+
+      expect(syncErrors()).to.deep.equal([
+        { type: "syncError", providerName: "Curse", installationId: installation.id, addonName: "Baganator" },
+      ]);
+      expect((store.get("a") as Addon).warningType).to.equal(AddonWarningType.NoProviderFiles);
+    });
+
+    it("shares a running sync with a second caller", async () => {
+      store.set("a", createAddon({ id: "a" }));
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const curse = fakeProvider("Curse", {
+        getAll: async () => {
+          await gate;
+          return { searchResults: [], errors: [] };
+        },
+      });
+      useProviders(curse);
+
+      const first = service.syncAll();
+      const second = service.syncAll();
+      release();
+      await Promise.all([first, second]);
+
+      expect(curse.syncCalls).to.have.length(1);
+      expect(syncEvents.map((e) => e.type)).to.deep.equal(["start", "complete"]);
+    });
+
+    it("starts a new sync once the last one is done", async () => {
+      store.set("a", createAddon({ id: "a" }));
+      const curse = fakeProvider("Curse");
+      useProviders(curse);
+
+      await service.syncAll();
+      await service.syncAll();
+
+      expect(curse.syncCalls).to.have.length(2);
+    });
+
+    it("fails before starting when the providers aren't initialized", async () => {
+      lookup = undefined;
+
+      const error = await service.syncAll().then(
+        () => undefined,
+        (e: Error) => e,
+      );
+
+      expect(error?.message).to.contain("not initialized");
+      expect(syncEvents).to.deep.equal([]);
     });
   });
 });

@@ -240,5 +240,98 @@ Done in three steps, each shippable on its own.
   (`app/app-updater.ts`), the wago token listener (`app/wago-handler.ts`) and the wago cmp
   close event.
 - Not in any phase yet: the renderer still imports Node (`fs`, `path`, …) directly because
-  `nodeIntegration` is on, and sync orchestration still runs there (see Phase 5b step 3).
-  Both have to move before the UI can be swapped.
+  `nodeIntegration` is on. That has to move before the UI can be swapped (likely Phase 8,
+  after sync).
+
+## Phase 7 — Sync Orchestration ✅ done (Step 3 follow-ups optional)
+
+Goal: one main call syncs every installation, the same way scan and install already are one
+call each. Today the renderer drives it from `AddonService` (`addon.service.ts`):
+
+- `syncAllClients` gets the installations, then runs `syncBatchProviders` and
+  `syncStandardProviders`, toggling `syncing$` around both and emitting
+  `addonAction$ { type: "sync" }` at the end.
+- `syncBatchProviders`: for each enabled provider with `canBatchFetch`, read all its stored addons
+  (`getAllForProviderAsync`), drop ignored ones, call `getAllBatch` once across all installations
+  through the `RemoteAddonProvider` stand-in, then call `applySync` per installation for the
+  errors and again for the results.
+- `syncStandardProviders`: for each enabled provider without batch fetch, per installation, read
+  that installation's non-ignored addons, call `getAll` with the provider's external ids, and
+  `applySync` the answer. A throw becomes an `AddonSyncError` on `syncError$`. Afterwards it
+  recomputes `anyUpdatesAvailable$`.
+- `applySyncResults` turns the provider's errors into `AddonSyncFailure`s, calls
+  `IPC_ADDON_SYNC_APPLY`, copies the result back onto the passed-in addons, and emits an
+  `AddonSyncError` for each failure (named by `failureAddonNames`) and each `noFileAddons` entry.
+- Callers: `AppComponent.onAutoUpdateInterval` (timer, then `processAutoUpdates`) and
+  `MyAddonsComponent.onRefresh`. `syncClient` is only used by specs. Nothing stops the timer and a
+  manual refresh from syncing at the same time.
+
+So every provider call already runs in main; what is left is the loop, the storage reads it does
+through the renderer's `AddonStorageService`, and the ~2 round trips per provider and
+installation it costs.
+
+### Step 1 — `AddonSyncService.syncAll` in main
+
+Step 1 ✅ (main side only; the renderer doesn't call it until Step 2)
+
+- [x] Added `syncAll()` to `AddonSyncService` (`app/services/addons/`): installations via
+      `getInstallations`, addons via `AddonRepository`, providers via `getEnabledProviders()`
+      split on `canBatchFetch` (the same user provider state the renderer factory applies).
+      Batch first, then standard, each answer applied with `applySync` as before. A failing
+      standard provider is reported per installation and the rest still run; a failing batch
+      request is only logged, as the renderer did. Standard providers still hand `applySync`
+      every non-ignored addon of the installation, as the renderer did.
+- [x] A call while a sync runs shares it (`_activeSync`), which fixes the timer/refresh overlap
+      once the renderer uses it.
+- [x] Reported through `AddonSyncEvent` (`src/common/models/addon-scan.ts`): `start`,
+      `syncError` (`AddonSyncErrorEvent`: `providerName`, `installationId?`, `addonName?`,
+      `error?` serialized with `serializeProviderError`; no `error` means the provider returned
+      no file) and `complete`, sent on `IPC_ADDON_SYNC_EVENT` from `registerControllers`.
+- [x] `IPC_ADDON_SYNC_ALL` on `AddonSyncController`; resolves when the sync is done.
+- [x] Specs in `addon-sync.service.spec.ts` (`syncAll`): standard per installation, batch once
+      across installations, batch before standard, ignored addons and disabled providers
+      skipped, a provider throwing, batch failure only logged, no-file addons reported,
+      concurrent calls share one run, a later call starts a new run, uninitialized providers.
+
+### Step 2 — renderer becomes a thin caller
+
+Step 2 ✅
+
+- [x] `AddonSyncApiService`: `syncAll()` and `onSyncEvent(listener)`.
+- [x] `AddonService.syncAllClients` calls `syncAll()`. It still sets `syncing$` itself around the
+      call and, once it resolves, emits `addonAction$ { type: "sync" }` and recomputes
+      `anyUpdatesAvailable$`: the call resolves when the shared sync ends, so every caller gets
+      the same ordering as before. The `onSyncEvent` handler only turns `syncError` into an
+      `AddonSyncError` on `syncError$` (installation name from `WarcraftInstallationService`,
+      inner error via `reviveProviderError`); `start` / `complete` are unused for now. Public
+      signatures are unchanged, so no component changed.
+- [x] Deleted `syncClient`, `syncBatchProviders`, `syncStandardProviders`, `syncProviderAddons`,
+      `applySyncResults`, `getExternalIds`, `getExternalIdsForProvider`, and the factory's
+      `getBatchAddonProviders` / `getStandardAddonProviders`. Their specs are replaced by the
+      main-side `syncAll` specs; `addon.service.spec.ts` now covers the call and the events.
+- [x] Dropped `IPC_ADDON_SYNC_APPLY` and `AddonSyncApiService.applySync`; the installer calls
+      `syncService.applySync` directly.
+- [x] Checked in the wago dev build (12 installations, real data), driven over CDP:
+      Check Updates makes one `addons-sync-all` call, `start` → `complete` in ~240 ms, the
+      button re-enables and the update count holds; a click plus two more calls at once give
+      one run (3 invokes, 1 `start`, 1 `complete`); `syncError$` gets an `AddonSyncError` per
+      failure with the installation's display name and the inner error rebuilt
+      (`SourceRemovedAddonError`), `syncing$` goes false → true → false, no toast (as before,
+      only GitHub errors toast); no `sync failed` in `main.log`. Not exercised live: a provider
+      offline and ignored addons (covered by the `syncAll` specs).
+- Seen while checking, and the same before this phase: every sync reports ~31
+      `missing-on-provider` errors with no addon name from WowUpHub's batch answer. The batch
+      sends every installation's ids, and the hub flags per installation the ids that
+      installation doesn't have. Harmless (no toast, no addon matches, so nothing saved) but noisy.
+
+### Step 3 — optional follow-ups
+
+- [ ] Move "any updates available" into main (a query over `AddonRepository`) so the renderer
+      only listens; today `areAnyAddonsAvailableForUpdate` runs in the renderer after every
+      install, remove, scan and sync.
+- [ ] Consider moving `processAutoUpdates` behind the same call (sync then auto-update in main),
+      leaving the timer and notifications in `AppComponent`.
+
+Done when: a sync is one `IPC_ADDON_SYNC_ALL` call, the renderer holds no provider loop, and the
+sync-error toasts, busy spinner and update badge behave as before (check manually: refresh with a
+provider offline, an ignored addon, and the timer firing during a manual refresh).
