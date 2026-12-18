@@ -105,7 +105,7 @@
     "@angular/common": "17.3.4",
     "@angular/compiler": "17.3.4",
     "@angular/compiler-cli": "17.3.4",
-    "@angular/core": "17.3.4",
+    "@angular/core": "22.3.2",
     "@angular/forms": "17.3.4",
     "@angular/material": "17.3.4",
     "@angular/platform-browser": "17.3.4",
