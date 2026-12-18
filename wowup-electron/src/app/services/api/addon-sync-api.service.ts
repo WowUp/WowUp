@@ -6,12 +6,12 @@ import {
   IPC_ADDON_SCAN,
   IPC_ADDON_SCAN_EVENT,
   IPC_ADDON_SCAN_PREPARE,
-  IPC_ADDON_SYNC_APPLY,
+  IPC_ADDON_SYNC_ALL,
+  IPC_ADDON_SYNC_EVENT,
 } from "../../../common/constants";
 import {
   AddonScanEvent,
-  AppliedAddonSync,
-  ApplyAddonSyncRequest,
+  AddonSyncEvent,
   PrepareAddonScanRequest,
   PreparedAddonScan,
   ScanAddonsRequest,
@@ -42,8 +42,15 @@ export class AddonSyncApiService {
     return () => this._electronService.off(IPC_ADDON_SCAN_EVENT, handler);
   }
 
-  /** Apply one provider's sync answer to the addons and save them */
-  public applySync(request: ApplyAddonSyncRequest): Promise<AppliedAddonSync> {
-    return this._electronService.invoke(IPC_ADDON_SYNC_APPLY, request);
+  /** Check every installation's addons for updates and save what's found; shares a sync already running */
+  public syncAll(): Promise<void> {
+    return this._electronService.invoke(IPC_ADDON_SYNC_ALL);
+  }
+
+  /** Each sync's start, failures and end; returns the unsubscribe */
+  public onSyncEvent(listener: (event: AddonSyncEvent) => void): () => void {
+    const handler = (_evt: IpcRendererEvent, event: AddonSyncEvent) => listener(event);
+    this._electronService.on(IPC_ADDON_SYNC_EVENT, handler);
+    return () => this._electronService.off(IPC_ADDON_SYNC_EVENT, handler);
   }
 }

@@ -41,7 +41,7 @@ import { AddonProviderFactory } from "./addon.provider.factory";
 import { AddonSyncApiService } from "../api/addon-sync-api.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
 import { containsOwnExternalId, setExternalIds } from "../../../common/addons/addon-rules";
-import { AddonScanEvent, AddonSyncFailure } from "../../../common/models/addon-scan";
+import { AddonScanEvent, AddonSyncEvent } from "../../../common/models/addon-scan";
 import { reviveProviderError } from "../../addon-providers/remote-addon-provider";
 import {
   Addon,
@@ -156,6 +156,8 @@ export class AddonService {
   ) {
     // Main runs the scans and reports each one here, once however many callers share it
     this._addonSyncApiService.onScanEvent(this.onScanEvent);
+    // Likewise each sync's failures
+    this._addonSyncApiService.onSyncEvent(this.onSyncEvent);
 
     // This should keep the current update queue state snapshot up to date
     this.addonInstalled$
@@ -1033,193 +1035,44 @@ export class AddonService {
     return await addonProvider.searchProtocol(protocol);
   }
 
-  /** Iterate over all the installed WoW clients and attempt to check for addon updates */
+  /**
+   * Check every installed WoW client's addons for updates. Main runs the sync, sharing one already
+   * running, and reports each failure on its sync event (`onSyncEvent`).
+   */
   public async syncAllClients(): Promise<void> {
     console.debug("syncAllClients");
     this._syncingSrc.next(true);
 
-    const installations = await this._warcraftInstallationService.getWowInstallationsAsync();
-
     try {
-      await this.syncBatchProviders(installations);
-      await this.syncStandardProviders(installations);
+      await this._addonSyncApiService.syncAll();
     } catch (e) {
       console.error(e);
     } finally {
       this._syncingSrc.next(false);
       this._addonActionSrc.next({ type: "sync" });
     }
+
+    this._anyUpdatesAvailableSrc.next(await this.areAnyAddonsAvailableForUpdate());
   }
 
-  /** Check for updates for all addons installed for the give WoW client */
-  public async syncClient(installation: WowInstallation): Promise<void> {
-    console.debug("syncClient", installation.displayName);
-    await this.syncBatchProviders([installation]);
-
-    try {
-      await this.syncStandardProviders([installation]);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  /** Transform a list of addons into a list of their external IDs while removing empty or undefined values */
-  private getExternalIds(addons: Addon[]): string[] {
-    return addons.map((addon) => addon.externalId).filter((externalId) => !!externalId);
-  }
-
-  /** Iterate over all batch enabled addon providers and combine all
-   * external addon IDs into a single request to each batch enabled provider
-   * */
-  private async syncBatchProviders(installations: WowInstallation[]) {
-    console.debug(`syncBatchProviders`);
-    const batchedAddonProviders = this._addonProviderService.getBatchAddonProviders();
-
-    for (const provider of batchedAddonProviders) {
-      try {
-        // Get a list of all installed addons for this provider across all WoW installs
-        const allAddons = await this._addonStorage.getAllForProviderAsync(provider.name);
-        if (allAddons.length === 0) {
-          continue;
-        }
-
-        const batchedAddons = allAddons.filter((addon) => addon.isIgnored === false);
-
-        const addonIds = this.getExternalIds(batchedAddons);
-        const searchResults = await provider.getAllBatch(installations, addonIds);
-
-        // Process the errors for each installation
-        for (const key of Object.keys(searchResults.errors)) {
-          const errors = searchResults.errors[key];
-          if (errors.length === 0) {
-            continue;
-          }
-
-          const installation = installations.find((i) => i.id === key);
-          const installationAddons = batchedAddons.filter((addon) => addon.installationId === key);
-          await this.applySyncResults(installation, provider, installationAddons, [], errors);
-        }
-
-        // Process the update results for each installation
-        for (const key of Object.keys(searchResults.installationResults)) {
-          const addonSearchResults = searchResults.installationResults[key];
-          if (addonSearchResults.length === 0) {
-            continue;
-          }
-
-          const installation = installations.find((i) => i.id === key);
-          const installationAddons = batchedAddons.filter((addon) => addon.installationId === key);
-          await this.applySyncResults(installation, provider, installationAddons, addonSearchResults, []);
-        }
-      } catch (e) {
-        console.error(e);
-      }
-    }
-  }
-
-  private async syncStandardProviders(installations: WowInstallation[]): Promise<boolean> {
-    console.info(`syncStandardProviders`);
-    let didSync = true;
-
-    const addonProviders = this._addonProviderService.getStandardAddonProviders();
-    for (const provider of addonProviders) {
-      for (const installation of installations) {
-        // fetch all the addons for this WoW client
-        const addons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
-        const validAddons = addons.filter((addon) => addon.isIgnored === false);
-
-        try {
-          await this.syncProviderAddons(installation, validAddons, provider);
-        } catch (e) {
-          console.error(`Failed to sync from provider: ${provider.name}`, e);
-          this._syncErrorSrc.next(
-            new AddonSyncError({
-              providerName: provider.name,
-              installationName: installation.displayName,
-              innerError: e,
-            }),
-          );
-          didSync = false;
-        }
-      }
-    }
-
-    const updatesAvailable = await this.areAnyAddonsAvailableForUpdate();
-    this._anyUpdatesAvailableSrc.next(updatesAvailable);
-
-    return didSync;
-  }
-
-  private async syncProviderAddons(installation: WowInstallation, addons: Addon[], addonProvider: AddonProvider) {
-    const providerAddonIds = this.getExternalIdsForProvider(addonProvider, addons);
-    if (!providerAddonIds.length) {
+  private onSyncEvent = (event: AddonSyncEvent): void => {
+    if (event.type !== "syncError") {
       return;
     }
 
-    const getAllResult = await addonProvider.getAll(installation, providerAddonIds);
-    await this.applySyncResults(installation, addonProvider, addons, getAllResult.searchResults, getAllResult.errors);
-  }
+    const installation = event.installationId
+      ? this._warcraftInstallationService.getWowInstallation(event.installationId)
+      : undefined;
 
-  /**
-   * Hand one provider's answer to main, which applies it to the addons and saves them. The results are
-   * copied back onto `addons` because callers hold on to them, e.g. an install retry needs the new
-   * download url.
-   */
-  private async applySyncResults(
-    installation: WowInstallation | undefined,
-    addonProvider: AddonProvider,
-    addons: Addon[],
-    searchResults: AddonSearchResult[],
-    errors: Error[],
-  ): Promise<void> {
-    const failures: AddonSyncFailure[] = errors.map((error) => ({
-      addonId: (error as any).addonId,
-      warningType: error instanceof GenericProviderError ? error.warningType : undefined,
-    }));
-
-    const applied = await this._addonSyncApiService.applySync({
-      providerName: addonProvider.name,
-      addons,
-      searchResults,
-      failures,
-    });
-
-    const updatedById = new Map(applied.addons.map((updated) => [updated.id, updated]));
-    for (const addon of addons) {
-      const updated = updatedById.get(addon.id);
-      if (updated) {
-        Object.assign(addon, updated);
-      }
-    }
-
-    const installationName = installation?.displayName ?? "";
-    errors.forEach((error, idx) => {
-      this._syncErrorSrc.next(
-        new AddonSyncError({
-          providerName: addonProvider.name,
-          installationName,
-          innerError: error,
-          addonName: applied.failureAddonNames[idx],
-        }),
-      );
-    });
-
-    for (const noFileAddon of applied.noFileAddons) {
-      this._syncErrorSrc.next(
-        new AddonSyncError({
-          providerName: noFileAddon.providerName,
-          installationName,
-          addonName: noFileAddon.name,
-        }),
-      );
-    }
-  }
-
-  private getExternalIdsForProvider(addonProvider: AddonProvider, addons: Addon[]): string[] {
-    return _.filter(addons, (addon) => addon.providerName === addonProvider.name)
-      .map((f) => f.externalId)
-      .filter((id): id is string => typeof id === "string");
-  }
+    this._syncErrorSrc.next(
+      new AddonSyncError({
+        providerName: event.providerName,
+        installationName: installation?.displayName ?? "",
+        addonName: event.addonName,
+        innerError: event.error ? reviveProviderError(event.error) : undefined,
+      }),
+    );
+  };
 
   private async migrateLocalAddons(installation: WowInstallation): Promise<void> {
     const existingAddons = await this.getAllAddons(installation);

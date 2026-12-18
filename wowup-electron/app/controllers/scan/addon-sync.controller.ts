@@ -1,11 +1,7 @@
 import * as log from "electron-log/main";
 
-import { IPC_ADDON_SCAN, IPC_ADDON_SCAN_PREPARE, IPC_ADDON_SYNC_APPLY } from "../../../src/common/constants";
-import {
-  ApplyAddonSyncRequest,
-  PrepareAddonScanRequest,
-  ScanAddonsRequest,
-} from "../../../src/common/models/addon-scan";
+import { IPC_ADDON_SCAN, IPC_ADDON_SCAN_PREPARE, IPC_ADDON_SYNC_ALL } from "../../../src/common/constants";
+import { PrepareAddonScanRequest, ScanAddonsRequest } from "../../../src/common/models/addon-scan";
 import { AddonSyncService } from "../../services/addons/addon-sync.service";
 import { ipcHandle, IpcController } from "../ipc-controller";
 
@@ -26,7 +22,17 @@ export class AddonSyncController implements IpcController {
       this._syncService.prepareScan(request),
     );
     ipcHandle(IPC_ADDON_SCAN, (_evt, request: ScanAddonsRequest) => this.scan(request));
-    ipcHandle(IPC_ADDON_SYNC_APPLY, (_evt, request: ApplyAddonSyncRequest) => this._syncService.applySync(request));
+    // Progress and failures go out on IPC_ADDON_SYNC_EVENT; this resolves once the sync is done
+    ipcHandle(IPC_ADDON_SYNC_ALL, () => this.syncAll());
+  }
+
+  private async syncAll() {
+    try {
+      await this._syncService.syncAll();
+    } catch (e) {
+      log.error("Failed to sync addons", e);
+      throw e;
+    }
   }
 
   private async scan(request: ScanAddonsRequest) {

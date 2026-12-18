@@ -14,14 +14,14 @@ WowUp is a World of Warcraft addon manager.
 ## Architecture (coupled UI, mid-migration)
 
 - `nodeIntegration: true` / `contextIsolation: false` (`app/main.ts`): the Angular UI imports Node APIs (`fs`, `path`, …) directly.
-- Every addon provider runs in main (`app/services/addon-providers/`, HTTP via `net.fetch` in `app/services/network/`); the renderer reaches them through `RemoteAddonProvider` stand-ins in `AddonProviderFactory`. A scan (`AddonSyncService.scan`, with the rescan queue) and an install (`AddonInstaller`: download, retry, Hub id) are each one main call. Sync orchestration (`syncAllClients` calling each provider's `getAll`, then `applySync`) is still in the renderer (`src/app/services/addons/addon.service.ts`).
+- Every addon provider runs in main (`app/services/addon-providers/`, HTTP via `net.fetch` in `app/services/network/`); the renderer reaches them through `RemoteAddonProvider` stand-ins in `AddonProviderFactory`. A scan (`AddonSyncService.scan`, with the rescan queue) and an install (`AddonInstaller`: download, retry, Hub id) are each one main call. A sync of every installation (`AddonSyncService.syncAll`, sharing a running one) is one main call too; failures reach the renderer as `IPC_ADDON_SYNC_EVENT`.
 - Main process (`app/`): **Controllers** (`app/controllers/`, implementing `IpcController`, registered in `app/controllers/index.ts`) are the ipc handlers; main-process services (`app/services/`) hold the logic. Store, updater and wago-token channels are still registered in `stores.ts`, `app-updater.ts` and `wago-handler.ts`.
 - Migrated domains get a thin renderer wrapper in `src/app/services/api/` (e.g. `warcraft-api.service.ts`) that only wraps `ipcRenderer.invoke()` — no business logic.
 - There is no `Procedure<I, O>` / `EventChannel<P>` layer — just `IpcController` + per-channel `ipcMain.handle()`, wired up in `registerControllers()`.
 
 ## UI Decoupling Plan
 
-Moving business logic from the renderer into main-process Controllers so a future UI swap only replaces the thin API services; shared request/response types go in `src/common/models/`, pure rules both sides use in `src/common/addons/`. Phases 1–6 (Warcraft detection, installation CRUD, TOC parsing, scan/sync, install/remove, the addon providers, retiring `ipc-events.ts`) are done. Not yet planned: sync orchestration and the renderer's direct Node imports. `wowup-electron/UI_DECOUPLING_PLAN.md` is the source of truth — update its checkboxes as phases complete.
+Moving business logic from the renderer into main-process Controllers so a future UI swap only replaces the thin API services; shared request/response types go in `src/common/models/`, pure rules both sides use in `src/common/addons/`. Phases 1–6 (Warcraft detection, installation CRUD, TOC parsing, scan/sync, install/remove, the addon providers, retiring `ipc-events.ts`) are done. Phase 7 (sync orchestration into main) is done; the renderer's direct Node imports are not yet planned. `wowup-electron/UI_DECOUPLING_PLAN.md` is the source of truth — update its checkboxes as phases complete.
 
 ## Shell + Bundle
 
