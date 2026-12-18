@@ -722,6 +722,48 @@ describe("AddonSyncService", () => {
       });
     });
 
+    it("drops a batch error about an addon the installation doesn't have", async () => {
+      installations = [installation, classic];
+      store.set("a", createAddon({ id: "a", providerName: "Hub", externalId: "1001" }));
+      store.set("b", createAddon({ id: "b", providerName: "Hub", externalId: "2002", installationId: classic.id }));
+      // As the hub answers: each installation gets a "missing" for every id it has no result for
+      const hub = fakeProvider("Hub", {
+        canBatchFetch: true,
+        getAllBatch: () =>
+          Promise.resolve({
+            installationResults: {},
+            errors: {
+              [installation.id]: [new SourceRemovedAddonError("2002")],
+              [classic.id]: [new SourceRemovedAddonError("1001"), new SourceRemovedAddonError("2002")],
+            },
+          }),
+      });
+      useProviders(hub);
+
+      await service.syncAll();
+
+      expect(
+        syncErrors().map((e) => [(e as AddonSyncErrorEvent).installationId, (e as AddonSyncErrorEvent).addonName]),
+      ).to.deep.equal([[classic.id, "Baganator"]]);
+      expect((store.get("a") as Addon).warningType).to.equal(undefined);
+      expect((store.get("b") as Addon).warningType).to.equal(AddonWarningType.MissingOnProvider);
+    });
+
+    it("keeps a batch error that names no addon", async () => {
+      store.set("a", createAddon({ id: "a", providerName: "Hub", externalId: "1001" }));
+      useProviders(
+        fakeProvider("Hub", {
+          canBatchFetch: true,
+          getAllBatch: () =>
+            Promise.resolve({ installationResults: {}, errors: { [installation.id]: [new Error("hub down")] } }),
+        }),
+      );
+
+      await service.syncAll();
+
+      expect(syncErrors().map((e) => (e as AddonSyncErrorEvent).error?.message)).to.deep.equal(["hub down"]);
+    });
+
     it("runs the batch providers before the standard ones", async () => {
       store.set("a", createAddon({ id: "a" }));
       store.set("h", createAddon({ id: "h", providerName: "Hub", externalId: "9" }));

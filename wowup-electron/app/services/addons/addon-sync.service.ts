@@ -116,8 +116,10 @@ export class AddonSyncService {
       const addonsFor = (installationId: string) => addons.filter((a) => a.installationId === installationId);
 
       for (const [installationId, errors] of Object.entries(batch.errors)) {
-        if (errors.length > 0) {
-          this.applyProviderAnswer(provider, installationId, addonsFor(installationId), [], errors);
+        const installationAddons = addonsFor(installationId);
+        const ownErrors = this.errorsForAddons(errors, installationAddons);
+        if (ownErrors.length > 0) {
+          this.applyProviderAnswer(provider, installationId, installationAddons, [], ownErrors);
         }
       }
 
@@ -130,6 +132,19 @@ export class AddonSyncService {
       // As the renderer's sync did: a failed batch request is logged, not shown
       this.deps.log.error(`sync failed: ${provider.name}`, e);
     }
+  }
+
+  /**
+   * A batch request carries every installation's addon ids, and a provider can report an id as
+   * missing for each installation it has no result for, including installations that don't have
+   * that addon (the hub does). Keep only the errors about these addons, plus any that name no addon.
+   */
+  private errorsForAddons(errors: Error[], addons: Addon[]): Error[] {
+    const externalIds = new Set(addons.map((a) => a.externalId?.toString()));
+    return errors.filter((error) => {
+      const addonId = (error as { addonId?: string }).addonId;
+      return !addonId || externalIds.has(addonId.toString());
+    });
   }
 
   private async syncStandardProvider(provider: AddonProvider, installation: WowInstallation): Promise<void> {

@@ -319,10 +319,12 @@ Step 2 ✅
       (`SourceRemovedAddonError`), `syncing$` goes false → true → false, no toast (as before,
       only GitHub errors toast); no `sync failed` in `main.log`. Not exercised live: a provider
       offline and ignored addons (covered by the `syncAll` specs).
-- Seen while checking, and the same before this phase: every sync reports ~31
-      `missing-on-provider` errors with no addon name from WowUpHub's batch answer. The batch
-      sends every installation's ids, and the hub flags per installation the ids that
-      installation doesn't have. Harmless (no toast, no addon matches, so nothing saved) but noisy.
+- [x] Fixed a noise source seen while checking (it was the same before this phase): every sync
+      reported ~31 `missing-on-provider` errors with no addon name from WowUpHub's batch answer.
+      The batch sends every installation's ids, and the hub flags, per installation, each id it
+      has no result for, including ids that installation doesn't have. `syncBatchProvider` now
+      keeps only an installation's errors about its own addons, plus errors that name no addon,
+      so a real missing addon is still flagged and reported.
 
 ### Step 3 — optional follow-ups
 
