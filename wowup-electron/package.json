@@ -93,7 +93,7 @@
   "overrides": {},
   "devDependencies": {
     "@angular-builders/custom-webpack": "17.0.2",
-    "@angular-devkit/build-angular": "17.3.17",
+    "@angular-devkit/build-angular": "21.2.32",
     "@angular-eslint/builder": "17.5.3",
     "@angular-eslint/eslint-plugin": "17.3.0",
     "@angular-eslint/eslint-plugin-template": "17.3.0",
