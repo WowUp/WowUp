@@ -62,15 +62,6 @@ async function listDirectories(dirPath: string): Promise<string[]> {
   return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 }
 
-/** Names of the `.toc` files directly in a folder; none if the folder isn't there */
-async function listTocFiles(dirPath: string): Promise<string[]> {
-  if (!(await pathExists(dirPath))) {
-    return [];
-  }
-  const entries = await fsp.readdir(dirPath, { withFileTypes: true });
-  return entries.filter((entry) => entry.isFile() && entry.name.endsWith(".toc")).map((entry) => entry.name);
-}
-
 /** Unlike file.utils' `exists`, says nothing when the path isn't there: that's the usual answer here */
 async function pathExists(filePath: string): Promise<boolean> {
   try {
@@ -187,7 +178,7 @@ export function registerControllers(deps: ControllerDeps): void {
         installId: getInstallId(),
         platform: process.platform,
         getAddonFolderPath: (installation) => addonFolderService.getAddonFolderPath(installation),
-        listTocFiles,
+        listTocFiles: (dirPath) => tocService.listTocFiles(dirPath),
         parseToc: (tocPath) => tocService.parse(tocPath),
         getLatestDirUpdateTime: (dirPath) => getLastModifiedFileDate(dirPath),
         newId: () => randomUUID(),

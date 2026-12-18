@@ -70,7 +70,7 @@ export class TocService {
     for (const dir of installedFolders) {
       const dirPath = path.join(baseDir, dir);
 
-      const tocFileNames = await this.listTocFileNames(dirPath);
+      const tocFileNames = await this.listTocFiles(dirPath);
       const allTocs = await Promise.all(
         tocFileNames.map((tf) => {
           const tocPath = path.join(dirPath, tf);
@@ -88,11 +88,15 @@ export class TocService {
     return tocs;
   }
 
-  private async listTocFileNames(dirPath: string): Promise<string[]> {
+  /** Names of the `.toc` files directly in a folder, without AppleDouble copies; none if the folder isn't there */
+  public async listTocFiles(dirPath: string): Promise<string[]> {
     try {
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
       return entries
-        .filter((entry) => path.extname(entry.name).toLowerCase() === ".toc" && !isAppleDoubleFile(entry.name))
+        .filter(
+          (entry) =>
+            entry.isFile() && path.extname(entry.name).toLowerCase() === ".toc" && !isAppleDoubleFile(entry.name),
+        )
         .map((entry) => entry.name);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
