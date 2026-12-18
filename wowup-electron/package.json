@@ -115,7 +115,7 @@
     "@fortawesome/fontawesome-svg-core": "6.4.2",
     "@fortawesome/free-brands-svg-icons": "6.4.2",
     "@fortawesome/free-regular-svg-icons": "6.4.2",
-    "@fortawesome/free-solid-svg-icons": "6.4.2",
+    "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@messageformat/core": "3.4.1",
     "@microsoft/applicationinsights-web": "3.4.6",
     "@ngx-translate/core": "15.0.0",
