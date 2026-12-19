@@ -136,6 +136,8 @@
       "SNACKBAR_ACTION": "Opdatér og genstart",
       "SNACKBAR_TEXT": "En ny version af WowUp er tilgængelig",
       "TOOLTIP": "WowUp-opdatering tilgængelig",
+      "UNSUPPORTED_OS_TEXT": "WowUp {{version}} kræver macOS {{osVersion}} eller nyere. Opdatér macOS for fortsat at få WowUp-opdateringer.",
+      "UNSUPPORTED_OS_UNKNOWN_TEXT": "WowUp {{version}} kræver en nyere version af macOS. Opdatér macOS for fortsat at få WowUp-opdateringer.",
       "UPDATE_AVAILABLE": "Starter download",
       "UPDATE_ERROR": "Kunne ikke hente WowUp-opdatering"
     }
