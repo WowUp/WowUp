@@ -42,7 +42,7 @@ describe("TocService", () => {
     const toc = await new TocService().parse(path.join(tempDir, "GW2_UI", "GW2_UI.toc"));
 
     expect(toc.title).to.equal("GW2 UI Midnight");
-    expect(toc.dependencyList.map((dep) => dep.trim())).to.deep.equal(["Core", "Data"]);
+    expect(toc.dependencyList).to.deep.equal(["Core", "Data"]);
   });
 
   it("resolves a title for each game type", async () => {
@@ -77,5 +77,30 @@ describe("TocService", () => {
 
     expect(classicToc.title).to.equal("GW2 UI Era");
     expect(anniversaryToc.title).to.equal("GW2 UI TBC");
+  });
+
+  it("ignores macOS AppleDouble files next to the toc", async () => {
+    await writeToc("GW2_UI", "GW2_UI.toc", GW2_TOC);
+    // What macOS leaves on an exFAT drive: binary metadata under a "._" name
+    await writeToc("GW2_UI", "._GW2_UI.toc", "\u0000\u0005\u0016\u0007\u0000\u0002\u0000\u0000Mac OS X");
+
+    const tocs = await new TocService().getAllTocs(tempDir, ["GW2_UI"], WowClientType.Retail);
+
+    expect(tocs.map((toc) => toc.fileName)).to.deep.equal(["GW2_UI.toc"]);
+    expect(tocs[0].title).to.equal("GW2 UI Midnight");
+  });
+
+  it("lists a folder's toc files without AppleDouble copies", async () => {
+    await writeToc("GW2_UI", "GW2_UI.toc", GW2_TOC);
+    await writeToc("GW2_UI", "._GW2_UI.toc", "\u0000\u0005\u0016\u0007\u0000\u0002\u0000\u0000Mac OS X");
+    await writeToc("GW2_UI", "GW2_UI.lua", "");
+    await fsp.mkdir(path.join(tempDir, "GW2_UI", "Folder.toc"));
+
+    // The zip provider reads the first name, and "._" sorts before the real toc
+    expect(await new TocService().listTocFiles(path.join(tempDir, "GW2_UI"))).to.deep.equal(["GW2_UI.toc"]);
+  });
+
+  it("lists no toc files for a missing folder", async () => {
+    expect(await new TocService().listTocFiles(path.join(tempDir, "Missing"))).to.deep.equal([]);
   });
 });

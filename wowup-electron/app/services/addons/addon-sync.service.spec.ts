@@ -15,6 +15,7 @@ import { ADDON_PROVIDER_UNKNOWN } from "../../../src/common/constants";
 import { AddonScanEvent, AddonScanRequest, FolderScanResults } from "../../../src/common/models/addon-scan";
 import { ProviderLookup } from "../addon-providers/addon-provider-registry";
 import { AddonRepository } from "./addon-repository";
+import { FakeAddonStore } from "./addon-store-test-helpers";
 import { AddonSyncDeps, AddonSyncService } from "./addon-sync.service";
 
 const silentLog = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -108,7 +109,7 @@ function createAddon(overrides: Partial<Addon> = {}): Addon {
 }
 
 describe("AddonSyncService", () => {
-  let store: Map<string, unknown>;
+  let store: FakeAddonStore;
   let folders: AddonFolder[];
   let gitFolders: string[];
   let fingerprintRequests: AddonScanRequest[];
@@ -126,7 +127,7 @@ describe("AddonSyncService", () => {
   }
 
   beforeEach(() => {
-    store = new Map();
+    store = new FakeAddonStore();
     folders = [];
     gitFolders = [];
     fingerprintRequests = [];
@@ -154,13 +155,11 @@ describe("AddonSyncService", () => {
       getFingerprints: (request) => {
         fingerprintRequests.push(request);
         return Promise.resolve(
-          request.filePaths.map(
-            (path): FolderScanResults => ({
-              path,
-              wowup: { folderName: path, fingerprint: `wowup:${path}` } as any,
-              curseforge: { folderName: path, fingerprint: `cf:${path}` } as any,
-            }),
-          ),
+          request.filePaths.map((path): FolderScanResults => ({
+            path,
+            wowup: { folderName: path, fingerprint: `wowup:${path}` } as any,
+            curseforge: { folderName: path, fingerprint: `cf:${path}` } as any,
+          })),
         );
       },
       getLatestDirUpdateTime: () => Promise.resolve(Date.parse("2026-01-01")),
@@ -418,6 +417,52 @@ describe("AddonSyncService", () => {
       expect(addons.map((a) => a.id)).to.deep.equal(["m"]);
     });
 
+    it("matches a load-on-demand folder's dependencies whatever their case, ignoring Blizzard's", async () => {
+      const matched = createFolder("Baganator", { matchingAddon: createAddon({ id: "m" }) });
+      const lod = createFolder("Baganator_Bank", {
+        tocs: [
+          createToc("Baganator_Bank.toc", { loadOnDemand: "1", dependencyList: ["baganator", "Blizzard_Professions"] }),
+        ],
+      });
+
+      const addons = await complete([matched, lod], false);
+
+      expect(addons.map((a) => a.id)).to.deep.equal(["m"]);
+    });
+
+    it("keeps a load-on-demand addon that only depends on Blizzard's, with nothing missing", async () => {
+      const lod = createFolder("PatronOffers", {
+        tocs: [createToc("PatronOffers.toc", { loadOnDemand: "1", dependencyList: ["Blizzard_Professions"] })],
+      });
+
+      const addons = await complete([lod], false);
+
+      expect(addons).to.have.length(1);
+      expect(addons[0]).to.include({
+        name: "PatronOffers",
+        providerName: ADDON_PROVIDER_UNKNOWN,
+        isLoadOnDemand: true,
+      });
+      expect(addons[0].missingDependencies).to.deep.equal([]);
+    });
+
+    it("lists only the dependencies no folder provides as missing", async () => {
+      const lod = createFolder("Orphan_Module", {
+        tocs: [
+          createToc("Orphan_Module.toc", {
+            loadOnDemand: "1",
+            dependencyList: ["Orphan", "LibStub", "Blizzard_Professions"],
+          }),
+        ],
+      });
+
+      // LibStub is installed but nothing matched it, so it isn't missing
+      const addons = await complete([lod, createFolder("LibStub")], false);
+
+      const orphan = addons.find((a) => a.name === "Orphan_Module");
+      expect(orphan?.missingDependencies).to.deep.equal(["Orphan"]);
+    });
+
     it("puts every addon on the installation's channel and drops stale changelogs", async () => {
       store.set("gh", createAddon({ id: "gh", providerName: "GitHub", latestChangelog: "old" }));
 
@@ -525,6 +570,37 @@ describe("AddonSyncService", () => {
 
       expect(store.has("new")).to.equal(false);
       expect(applied.addons[0]).to.include({ id: "new", warningType: AddonWarningType.MissingOnProvider });
+    });
+
+    it("reads the store once and writes it at most once, however many addons it syncs", () => {
+      const ids = ["a", "b", "c", "d"];
+      for (const id of ids) {
+        store.set(id, createAddon({ id, externalId: `ext-${id}` }));
+      }
+      store.resetCounts();
+
+      service.applySync({
+        providerName: "Curse",
+        addons: ids.map((id) => createAddon({ id, externalId: `ext-${id}` })),
+        searchResults: [],
+        failures: ids.map((id) => missing(`ext-${id}`)),
+      });
+
+      expect({ reads: store.reads, writes: store.writes }).to.deep.equal({ reads: 2, writes: 1 });
+    });
+
+    it("doesn't rewrite the store when the sync changed nothing", () => {
+      store.set("a", createAddon({ id: "a", warningType: AddonWarningType.MissingOnProvider }));
+      store.resetCounts();
+
+      service.applySync({
+        providerName: "Curse",
+        addons: [createAddon({ id: "a" })],
+        searchResults: [],
+        failures: [missing("1001")],
+      });
+
+      expect(store.writes).to.equal(0);
     });
   });
 });

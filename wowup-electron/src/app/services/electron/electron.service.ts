@@ -236,6 +236,8 @@ export class ElectronService {
       this._opts = (<any>minimist(launchArgs.slice(1), {
         boolean: ["hidden", "quit"],
         string: ["install"],
+        // -q is the 1.x flag for quitting after auto updates
+        alias: { q: "quit" },
       })) as AppOptions;
 
       // Find the first protocol arg if any exist

@@ -45,11 +45,6 @@ testem.log
 /typings
 package-lock.json
 
-# e2e
-/e2e/*.js
-!/e2e/protractor.conf.js
-/e2e/*.map
-
 # System Files
 .DS_Store
 Thumbs.db

@@ -4,7 +4,7 @@ import { BehaviorSubject, Subject } from "rxjs";
 import { OverlayModule } from "@angular/cdk/overlay";
 import { HttpClient, HttpClientModule } from "@angular/common/http";
 import { CUSTOM_ELEMENTS_SCHEMA, ElementRef } from "@angular/core";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ComponentFixture, TestBed, fakeAsync, tick } from "@angular/core/testing";
 import { MatDialog } from "@angular/material/dialog";
 import { BrowserAnimationsModule } from "@angular/platform-browser/animations";
 import { TranslateCompiler, TranslateLoader, TranslateModule } from "@ngx-translate/core";
@@ -186,6 +186,36 @@ describe("MyAddonsComponent", () => {
   it("should create", () => {
     console.debug("addonFilter", component.addonFilter);
     expect(component).toBeTruthy();
+  });
+
+  describe("page context text", () => {
+    function setPageContextText(): void {
+      (component as any).setPageContextText();
+    }
+
+    beforeEach(() => {
+      (component as any)._tabIndexSrc.next(0);
+      sessionServiceSpy.setContextText.calls.reset();
+    });
+
+    it("should show the addon count when addons are installed", fakeAsync(() => {
+      (component as any)._baseRowDataSrc.next([new AddonViewModel({ id: "a-1", name: "Syndicator" } as Addon)]);
+      setPageContextText();
+      tick();
+
+      expect(sessionServiceSpy.setContextText).toHaveBeenCalledTimes(1);
+      const [tabIndex, text] = sessionServiceSpy.setContextText.calls.mostRecent().args;
+      expect(tabIndex).toEqual(0);
+      expect(text).not.toEqual("");
+    }));
+
+    it("should clear the addon count when no addons are installed", fakeAsync(() => {
+      (component as any)._baseRowDataSrc.next([]);
+      setPageContextText();
+      tick();
+
+      expect(sessionServiceSpy.setContextText).toHaveBeenCalledOnceWith(0, "");
+    }));
   });
 
   describe("install events", () => {

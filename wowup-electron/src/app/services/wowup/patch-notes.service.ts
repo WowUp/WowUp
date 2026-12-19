@@ -16,11 +16,32 @@ export class PatchNotesService {
 
 const CHANGELOGS: ChangeLog[] = [
   {
+    Version: "2.27.0",
+    html: `
+    <h4>Changes</h4>
+    <ul>
+    <li>macOS: WowUp no longer offers updates that need a newer version of macOS than yours, and tells you why</li>
+    <li>Update All keeps going when one addon fails to update</li>
+    <li>Syncing addons at startup is much faster for large installs and no longer rewrites your addon list for every addon</li>
+    <li>WowUp now accepts -q as a short form of --quit</li>
+    </ul>
+    <h4>Fixes</h4>
+    <ul>
+    <li>Fix addons on exFAT and other external drives on macOS showing a toc name mismatch warning and no version</li>
+    <li>Fix installing an addon from a zip made on macOS picking up a hidden metadata file instead of the addon's toc</li>
+    <li>Fix the missing dependency warning showing for addons that only depend on Blizzard's own addons</li>
+    <li>Linux: fix starting WowUp with your computer launching the wrong AppImage</li>
+    <li>Fix the footer still showing an addon count when no addons are installed</li>
+    </ul>
+    `,
+  },
+  {
     Version: "2.26.0",
     html: `
     <h4>Changes</h4>
     <ul>
     <li>Addon scanning, installing and provider lookups now run in WowUp's background process instead of its window</li>
+    <li>Update Electron to 43.9.2</li>
     </ul>
     <h4>Fixes</h4>
     <ul>

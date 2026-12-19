@@ -2,7 +2,13 @@ import * as Store from "electron-store";
 import * as log from "electron-log/main";
 import { Addon } from "wowup-lib-core";
 
-/** The addons electron-store, keyed by addon id. The one place in main that reads or writes it. */
+/**
+ * The addons electron-store, keyed by addon id. The one place in main that reads or writes it.
+ *
+ * electron-store keeps nothing in memory: every get or iteration reads and parses the whole file,
+ * and every set or delete rewrites it. Anything that touches several addons reads the store once
+ * and writes it once, or a sync of N addons costs N full rewrites of a file that grows with N.
+ */
 export class AddonRepository {
   public constructor(private readonly addonStore: Store) {}
 
@@ -15,6 +21,22 @@ export class AddonRepository {
       return undefined;
     }
     return this.addonStore.get(addonId) as Addon | undefined;
+  }
+
+  /** The saved copy of each of these addons that is saved, in one read of the store */
+  public getByIds(addonIds: Array<string | undefined>): Map<string, Addon> {
+    const wanted = new Set(addonIds.filter((id): id is string => typeof id === "string"));
+    const found = new Map<string, Addon>();
+    if (wanted.size === 0) {
+      return found;
+    }
+
+    for (const [key, addon] of this.addonStore) {
+      if (wanted.has(key)) {
+        found.set(key, addon as Addon);
+      }
+    }
+    return found;
   }
 
   public getAllForInstallation(installationId: string): Addon[] {
@@ -104,13 +126,15 @@ export class AddonRepository {
       return;
     }
 
-    for (const [key, addon] of [...this.addonStore]) {
-      if ((addon as Addon).installationId === installationId) {
-        this.addonStore.delete(key);
+    const all = this.addonStore.store as Record<string, Addon>;
+    for (const [key, addon] of Object.entries(all)) {
+      if (addon?.installationId === installationId) {
+        delete all[key];
       }
     }
 
-    this.saveAll(addons);
+    this.putAll(all, addons);
+    this.addonStore.store = all;
   }
 
   public removeById(addonId: string | undefined): void {
@@ -120,17 +144,28 @@ export class AddonRepository {
   }
 
   public saveAll(addons: Addon[]): void {
-    if (!Array.isArray(addons)) {
+    if (!Array.isArray(addons) || addons.length === 0) {
       return;
     }
 
+    const all = this.addonStore.store as Record<string, Addon>;
+    if (this.putAll(all, addons) > 0) {
+      this.addonStore.store = all;
+    }
+  }
+
+  /** Put the addons into a copy of the store's contents, keyed by id. Returns how many it put. */
+  private putAll(all: Record<string, Addon>, addons: Addon[]): number {
+    let count = 0;
     for (const addon of addons) {
-      if (typeof addon.id !== "string") {
+      if (typeof addon?.id !== "string") {
         log.warn("malformed addon not saved", addon);
         continue;
       }
 
-      this.addonStore.set(addon.id, addon);
+      all[addon.id] = addon;
+      count += 1;
     }
+    return count;
   }
 }
