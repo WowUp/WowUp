@@ -443,9 +443,9 @@ export class WowUpService {
       });
 
       if (startWithSystem) {
-        autoLauncher.enable();
+        await autoLauncher.enable();
       } else {
-        autoLauncher.disable();
+        await autoLauncher.disable();
       }
     } else {
       await this._electronService.setLoginItemSettings({

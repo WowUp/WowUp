@@ -11,6 +11,7 @@ import { MatModule } from "../../../modules/mat-module";
 import { AddonProviderFactory } from "../../../services/addons/addon.provider.factory";
 import { SessionService } from "../../../services/session/session.service";
 import { MyAddonsAddonCellComponent } from "./my-addons-addon-cell.component";
+import { ADDON_PROVIDER_UNKNOWN } from "../../../../common/constants";
 import { BehaviorSubject } from "rxjs";
 import { Addon, AddonChannelType, WowClientType } from "wowup-lib-core";
 
@@ -75,5 +76,30 @@ describe("MyAddonsAddonCellComponent", () => {
 
   it("should create", () => {
     expect(component).toBeTruthy();
+  });
+
+  function unknownAddon(overrides: Partial<Addon>): AddonViewModel {
+    return new AddonViewModel({
+      name: "Patron Offers",
+      providerName: ADDON_PROVIDER_UNKNOWN,
+      dependencies: [],
+      isIgnored: true,
+      isLoadOnDemand: true,
+      clientType: WowClientType.Retail,
+      channelType: AddonChannelType.Stable,
+      ...overrides,
+    } as Addon);
+  }
+
+  it("doesn't warn about a missing dependency when only Blizzard addons are listed", () => {
+    const item = unknownAddon({ missingDependencies: ["Blizzard_Professions"] });
+
+    expect(component.hasMissingDependencies(item)).toBeFalse();
+  });
+
+  it("warns when a real dependency is missing", () => {
+    const item = unknownAddon({ missingDependencies: ["Blizzard_Professions", " Orphan"] });
+
+    expect(component.hasMissingDependencies(item)).toBeTrue();
   });
 });

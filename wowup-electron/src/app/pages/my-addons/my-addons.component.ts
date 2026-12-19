@@ -1164,7 +1164,12 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
           }) as string,
         );
 
-        await this._addonService.updateAddon(addon);
+        // One failed addon must not stop the rest of the queue, its error is already reported by the install flow
+        try {
+          await this._addonService.updateAddon(addon);
+        } catch (e) {
+          console.error(`Failed to update ${addon.name}`, e);
+        }
       }
 
       await this.loadAddons();
@@ -1255,7 +1260,9 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
       .pipe(
         first(),
         map((data) => {
+          // Clear the count when nothing is installed so an earlier count is not left in the footer
           if (data.length === 0) {
+            this._sessionService.setContextText(this._tabIndexSrc.value, "");
             return;
           }
 
