@@ -19,6 +19,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { MatTabChangeEvent, MatTabGroup } from "@angular/material/tabs";
 import { TranslateService } from "@ngx-translate/core";
 
+import { getReportedMissingDependencies } from "../../../../common/addons/addon-rules";
 import { ADDON_PROVIDER_GITHUB, ADDON_PROVIDER_UNKNOWN, TAB_INDEX_MY_ADDONS } from "../../../../common/constants";
 import { AddonViewModel } from "../../../business-objects/addon-view-model";
 import { AddonInstallState } from "../../../models/wowup/addon-install-state";
@@ -181,7 +182,7 @@ export class AddonDetailComponent implements OnInit, OnDestroy, AfterViewInit {
 
     this.isUnknownProvider = this.model.listItem?.addon?.providerName === ADDON_PROVIDER_UNKNOWN;
 
-    this.missingDependencies = this.model.listItem?.addon?.missingDependencies ?? [];
+    this.missingDependencies = getReportedMissingDependencies(this.model.listItem?.addon);
 
     this.isMissingUnknownDependencies = !!this.missingDependencies.length;
 

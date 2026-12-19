@@ -6,6 +6,7 @@ import { Addon, AddonChannelType, Toc, WowClientType, WowInstallation } from "wo
 import { ADDON_PROVIDER_UNKNOWN, ADDON_PROVIDER_ZIP } from "../../../src/common/constants";
 import { AddonInstallPhase, InstallAddonFileRequest } from "../../../src/common/models/addon-install";
 import { AddonRepository } from "./addon-repository";
+import { FakeAddonStore } from "./addon-store-test-helpers";
 import { AddonInstallService, AddonInstallServiceDeps, InstallFileSystem } from "./addon-install.service";
 
 const silentLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -127,7 +128,7 @@ class FakeFileSystem implements InstallFileSystem {
 }
 
 describe("AddonInstallService (main)", () => {
-  let store: Map<string, unknown>;
+  let store: FakeAddonStore;
   let fs: FakeFileSystem;
   let tocs: Map<string, Toc[]>;
   let service: AddonInstallService;
@@ -141,7 +142,7 @@ describe("AddonInstallService (main)", () => {
   }
 
   beforeEach(() => {
-    store = new Map();
+    store = new FakeAddonStore();
     fs = new FakeFileSystem();
     fs.files.add(ZIP_PATH);
     tocs = new Map();

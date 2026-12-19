@@ -13,6 +13,14 @@ import {
   stripLoadConditions,
 } from "wowup-lib-core";
 
+/**
+ * macOS writes "._<name>" AppleDouble files next to each file on drives without extended attributes (exFAT, FAT32,
+ * network shares). They carry metadata, not toc text, so "._MyAddon.toc" must not be read as a toc.
+ */
+export function isAppleDoubleFile(fileName: string): boolean {
+  return fileName.startsWith("._");
+}
+
 export class TocService {
   public async parse(tocPath: string): Promise<tocModels.Toc> {
     const fileName = path.basename(tocPath);
@@ -62,7 +70,7 @@ export class TocService {
     for (const dir of installedFolders) {
       const dirPath = path.join(baseDir, dir);
 
-      const tocFileNames = await this.listTocFileNames(dirPath);
+      const tocFileNames = await this.listTocFiles(dirPath);
       const allTocs = await Promise.all(
         tocFileNames.map((tf) => {
           const tocPath = path.join(dirPath, tf);
@@ -80,10 +88,16 @@ export class TocService {
     return tocs;
   }
 
-  private async listTocFileNames(dirPath: string): Promise<string[]> {
+  /** Names of the `.toc` files directly in a folder, without AppleDouble copies; none if the folder isn't there */
+  public async listTocFiles(dirPath: string): Promise<string[]> {
     try {
       const entries = await fsp.readdir(dirPath, { withFileTypes: true });
-      return entries.filter((entry) => path.extname(entry.name).toLowerCase() === ".toc").map((entry) => entry.name);
+      return entries
+        .filter(
+          (entry) =>
+            entry.isFile() && path.extname(entry.name).toLowerCase() === ".toc" && !isAppleDoubleFile(entry.name),
+        )
+        .map((entry) => entry.name);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
         return [];
@@ -100,7 +114,10 @@ export class TocService {
     const dependencies = this.getValue(tocModels.TOC_DEPENDENCIES, tocText);
     const requiredDeps = this.getValue(tocModels.TOC_REQUIRED_DEPS, tocText);
 
-    const deps = [...dependencies.split(","), ...requiredDeps.split(",")].filter((dep) => !!dep);
+    // "## Dependencies: Core, Data" lists "Data" with a leading space, which would never match a folder name
+    const deps = [...dependencies.split(","), ...requiredDeps.split(",")]
+      .map((dep) => dep.trim())
+      .filter((dep) => !!dep);
 
     return deps;
   }

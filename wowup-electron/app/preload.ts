@@ -4,9 +4,12 @@
 // Must stay first: lets the externals below resolve when the bundle lives outside the install directory
 import "./preload-node-path";
 
+import { isAbsolute } from "path";
+
 import { ipcRenderer, IpcRendererEvent, shell, OpenExternalOptions } from "electron";
 import * as log from "electron-log/renderer";
 import * as platform from "./platform";
+import { AppImageAutoLaunch } from "./services/appimage-autostart";
 
 if (!process.isMainFrame) {
   throw new Error("Preload scripts should not be running in a subframe");
@@ -40,6 +43,7 @@ const LOG_PATH = getArg("log-path");
 const USER_DATA_PATH = getArg("user-data-path");
 const BASE_BG_COLOR = getArg("base-bg-color");
 const INSTALL_ID = getArg("install-id");
+const appImagePath = process.env.APPIMAGE;
 
 function onRendererEvent(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void) {
   ipcRenderer.on(channel, listener);
@@ -87,7 +91,10 @@ try {
     window.baseBgColor = BASE_BG_COLOR;
     window.libs = {
       handlebars: require("handlebars"),
-      autoLaunch: require("auto-launch"),
+      autoLaunch:
+        platform.isLinux && appImagePath && isAbsolute(appImagePath)
+          ? AppImageAutoLaunch.bind(null, appImagePath)
+          : require("auto-launch"),
     };
     window.userDataPath = USER_DATA_PATH;
     window.logPath = LOG_PATH;

@@ -135,6 +135,33 @@ export function reconcileExternalIds(newAddon: Addon, oldAddon: Addon, providerN
   );
 }
 
+/**
+ * Whether the game itself provides this toc dependency. Blizzard's own addons (Blizzard_Professions and the
+ * like) are never folders in AddOns, so they can't be missing.
+ */
+export function isGameProvidedDependency(dependency: string): boolean {
+  return /^blizzard_/i.test(dependency.trim());
+}
+
+/**
+ * The toc dependencies none of `installedFolderNames` provides, ignoring the ones the game provides.
+ * Names are compared case-insensitively, like the game does.
+ */
+export function getMissingDependencies(dependencyList: string[] | undefined, installedFolderNames: string[]): string[] {
+  const installed = new Set(installedFolderNames.map((name) => name.toLowerCase()));
+  return (dependencyList ?? [])
+    .map((dep) => dep.trim())
+    .filter((dep) => !!dep && !isGameProvidedDependency(dep) && !installed.has(dep.toLowerCase()));
+}
+
+/**
+ * The saved missing dependencies of an addon worth reporting. Addons saved by older versions can list
+ * untrimmed names and Blizzard addons there.
+ */
+export function getReportedMissingDependencies(addon: Addon | undefined): string[] {
+  return getMissingDependencies(addon?.missingDependencies, []);
+}
+
 function removeExtension(str: string): string {
   return str.replace(/\.[^/.]+$/, "");
 }

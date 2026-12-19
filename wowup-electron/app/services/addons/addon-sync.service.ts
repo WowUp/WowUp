@@ -196,17 +196,11 @@ export class AddonSyncService {
    * can land in between and be overwritten.
    */
   public applySync(request: ApplyAddonSyncRequest): AppliedAddonSync {
-    const savedIds = new Set<string>();
-    const addons = request.addons.map((sent) => {
-      const stored = this.deps.repository.getById(sent.id);
-      if (stored) {
-        savedIds.add(stored.id);
-      }
-      return stored ?? sent;
-    });
+    const storedById = this.deps.repository.getByIds(request.addons.map((sent) => sent.id));
+    const addons = request.addons.map((sent) => storedById.get(sent.id) ?? sent);
 
     const { changed, ...applied } = applyAddonSync({ ...request, addons }, this.deps.log);
-    this.deps.repository.saveAll(changed.filter((addon) => savedIds.has(addon.id)));
+    this.deps.repository.saveAll(changed.filter((addon) => storedById.has(addon.id)));
     return applied;
   }
 

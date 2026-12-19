@@ -46,7 +46,7 @@ Installers: `npm run build:prod` (or `ow:build:prod`) in `wowup-electron`, then 
 
 ## Branching & Commits
 
-- Integrate all work on `develop`; **target PRs at `develop`** (`gh pr create --base develop` — GitHub's default is still `master`; PRs against `master` just need retargeting).
+- Integrate all work on `develop`; **target PRs at `develop`** (`develop` is GitHub's default branch, so `gh pr create` and Dependabot target it).
 - `master` is release/stable: only `release/X.Y.Z` branches (cut from `develop`) merge into it, then `master` is merged back into `develop`.
 - Commit messages: present tense, imperative, under 72 chars ("Add raiderio provider").
 

@@ -6,6 +6,7 @@ import { filter, map } from "rxjs/operators";
 import { Component } from "@angular/core";
 import { TranslateService } from "@ngx-translate/core";
 
+import { getReportedMissingDependencies } from "../../../../common/addons/addon-rules";
 import { ADDON_PROVIDER_UNKNOWN } from "../../../../common/constants";
 import { AddonViewModel } from "../../../business-objects/addon-view-model";
 import { AddonProviderFactory } from "../../../services/addons/addon.provider.factory";
@@ -82,7 +83,7 @@ export class MyAddonsAddonCellComponent implements AgRendererComponent {
     }),
   );
 
-  public readonly isLoadOnDemand$ = this.listItem$.pipe(map((item) => item.isLoadOnDemand));
+  public readonly hasMissingDependencies$ = this.listItem$.pipe(map((item) => this.hasMissingDependencies(item)));
 
   public readonly ignoreTooltipKey$ = this.listItem$.pipe(map((item) => this.getIgnoreTooltipKey(item)));
 
@@ -96,7 +97,7 @@ export class MyAddonsAddonCellComponent implements AgRendererComponent {
   public readonly isUnknownAddon$ = this.listItem$.pipe(
     map((item) => {
       return (
-        !item.isLoadOnDemand &&
+        !this.hasMissingDependencies(item) &&
         !this.hasIgnoreReason(item) &&
         !this.hasWarning(item) &&
         item.addon.providerName === ADDON_PROVIDER_UNKNOWN
@@ -146,6 +147,10 @@ export class MyAddonsAddonCellComponent implements AgRendererComponent {
 
   public getRequireDependencyCount(item: AddonViewModel): number {
     return item.getDependencies(AddonDependencyType.Required).length;
+  }
+
+  public hasMissingDependencies(item: AddonViewModel): boolean {
+    return getReportedMissingDependencies(item?.addon).length > 0;
   }
 
   public hasIgnoreReason(item: AddonViewModel): boolean {

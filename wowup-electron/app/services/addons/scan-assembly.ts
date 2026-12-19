@@ -10,7 +10,12 @@ import {
   WowInstallation,
 } from "wowup-lib-core";
 
-import { getTocForGameType2, setExternalIds } from "../../../src/common/addons/addon-rules";
+import {
+  getMissingDependencies,
+  getTocForGameType2,
+  isGameProvidedDependency,
+  setExternalIds,
+} from "../../../src/common/addons/addon-rules";
 import { ADDON_PROVIDER_UNKNOWN } from "../../../src/common/constants";
 
 export interface ScanAssemblyLog {
@@ -113,8 +118,14 @@ export async function assembleScannedAddons(
     isAddonFolderUnmatched(matchedAddonFolderNames, af, installation),
   );
 
+  // A dependency is only missing when no folder provides it, matched or not, kept ones included
+  const installedFolderNames = [
+    ...addonFolders.map((af) => af.name),
+    ...keptAddons.flatMap((addon) => addon.installedFolderList ?? []),
+  ];
+
   for (const uf of unmatchedFolders) {
-    addonList.push(await createUnmatchedAddon(uf, installation, matchedAddonFolderNames, deps));
+    addonList.push(await createUnmatchedAddon(uf, installation, installedFolderNames, deps));
   }
 
   //Clear the changelogs since they wont always be latest
@@ -164,13 +175,19 @@ function isAddonFolderUnmatched(matchedFolderNames: string[], addonFolder: Addon
 
   const targetToc = getTocForGameType2(addonFolder.name, addonFolder.tocs, installation.clientType);
 
-  // if the folder is load on demand, it 'should' be a sub folder
-  const isLoadOnDemand = targetToc?.loadOnDemand === "1";
-  if (isLoadOnDemand && _.difference(targetToc.dependencyList, matchedFolderNames).length === 0) {
-    return false;
+  // A load on demand folder whose dependencies are all matched folders is a module of those addons. The
+  // ones the game provides say nothing about that: one depending only on those is an addon of its own.
+  if (targetToc?.loadOnDemand !== "1") {
+    return true;
   }
 
-  return true;
+  const dependencyList = targetToc.dependencyList ?? [];
+  const addonDependencies = dependencyList.filter((dep) => !isGameProvidedDependency(dep));
+  if (dependencyList.length > 0 && addonDependencies.length === 0) {
+    return true;
+  }
+
+  return getMissingDependencies(addonDependencies, matchedFolderNames).length > 0;
 }
 
 function hasValidTocTitle(toc: Toc | undefined): boolean {
@@ -180,16 +197,16 @@ function hasValidTocTitle(toc: Toc | undefined): boolean {
 async function createUnmatchedAddon(
   addonFolder: AddonFolder,
   installation: WowInstallation,
-  matchedAddonFolderNames: string[],
+  installedFolderNames: string[],
   deps: ScanAssemblyDeps,
 ): Promise<Addon> {
   const targetToc = getTocForGameType2(addonFolder.name, addonFolder.tocs, installation.clientType);
-  const tocMissingDependencies = _.difference(targetToc?.dependencyList, matchedAddonFolderNames);
+  const tocMissingDependencies = getMissingDependencies(targetToc?.dependencyList, installedFolderNames);
   const lastUpdatedAt = await deps.getLatestDirUpdateTime(addonFolder.path);
 
   return {
     id: deps.newId(),
-    name: hasValidTocTitle(targetToc) ? targetToc?.title ?? addonFolder.name : addonFolder.name,
+    name: hasValidTocTitle(targetToc) ? (targetToc?.title ?? addonFolder.name) : addonFolder.name,
     thumbnailUrl: "",
     latestVersion: targetToc?.version || "",
     installedVersion: targetToc?.version || "",

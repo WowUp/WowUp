@@ -175,6 +175,32 @@ describe("applyAddonSync", () => {
     expect(addon.externalId).to.equal("1001");
   });
 
+  it("doesn't count an addon as changed when the provider has nothing new for it", () => {
+    const file = createFile({ externalId: "5001" });
+    const result = createSearchResult({ files: [file], summary: "Bags", screenshotUrls: [] });
+    const addon = createAddon({
+      externalLatestReleaseId: "5001",
+      summary: "Bags",
+      thumbnailUrl: "",
+      dependencies: [],
+      gameVersion: ["11.2.0"],
+    });
+    // As read back from the store: dates come out of the JSON file as strings
+    const saved = JSON.parse(JSON.stringify(addon)) as Addon;
+
+    const outcome = applyAddonSync(request({ addons: [saved], searchResults: [result] }), silentLog);
+
+    expect(outcome.changed).to.deep.equal([]);
+  });
+
+  it("counts an addon as changed when the provider has a newer release", () => {
+    const addon = createAddon({ externalLatestReleaseId: "5000", latestVersion: "1.0.0" });
+
+    const outcome = syncWithLatestFile(addon, createFile({ externalId: "5001" }));
+
+    expect(outcome.changed).to.deep.equal([addon]);
+  });
+
   it("ignores results for addons it wasn't asked about", () => {
     const addon = createAddon();
 

@@ -6,7 +6,7 @@ import { AddonFolder, Toc, WowInstallation } from "wowup-lib-core";
 import { WOW_ADDON_FOLDER_NAME, WOW_INTERFACE_FOLDER_NAME } from "../../../src/common/constants";
 import { exists } from "../../file.utils";
 import { FileSystemService } from "../files/file-system.service";
-import { TocService } from "../toc/toc.service";
+import { isAppleDoubleFile, TocService } from "../toc/toc.service";
 
 /** An installation's addon folders on disk, each with its parsed tocs */
 export class AddonFolderService {
@@ -48,7 +48,7 @@ export class AddonFolderService {
     try {
       const dirPath = path.join(addonFolderPath, dir);
       const dirFiles = await fsp.readdir(dirPath);
-      const tocFiles = dirFiles.filter((f) => path.extname(f) === ".toc");
+      const tocFiles = dirFiles.filter((f) => path.extname(f) === ".toc" && !isAppleDoubleFile(f));
       if (tocFiles.length === 0) {
         return undefined;
       }

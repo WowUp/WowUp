@@ -2,7 +2,10 @@ import { Addon, AddonExternalId, Toc } from "wowup-lib-core";
 
 import {
   containsOwnExternalId,
+  getMissingDependencies,
+  getReportedMissingDependencies,
   insertExternalId,
+  isGameProvidedDependency,
   isValidExternalAddonId,
   reconcileExternalIds,
   setExternalIds,
@@ -15,6 +18,28 @@ function createAddon(overrides: Partial<Addon> = {}): Addon {
 }
 
 describe("addon-rules", () => {
+  describe("dependencies", () => {
+    it("treats Blizzard addons as provided by the game", () => {
+      expect(isGameProvidedDependency("Blizzard_Professions")).toBeTrue();
+      expect(isGameProvidedDependency(" blizzard_AuctionHouseUI")).toBeTrue();
+      expect(isGameProvidedDependency("BlizzMove")).toBeFalse();
+    });
+
+    it("lists the dependencies no installed folder provides, case-insensitively", () => {
+      expect(getMissingDependencies(["Core", " data", "Blizzard_Professions", "Libs"], ["core", "Data"])).toEqual([
+        "Libs",
+      ]);
+      expect(getMissingDependencies(undefined, ["Core"])).toEqual([]);
+    });
+
+    it("drops Blizzard and blank names from the missing dependencies an older version saved", () => {
+      const addon = createAddon({ missingDependencies: ["Blizzard_Professions", " Data", ""] });
+
+      expect(getReportedMissingDependencies(addon)).toEqual(["Data"]);
+      expect(getReportedMissingDependencies(undefined)).toEqual([]);
+    });
+  });
+
   describe("isValidExternalAddonId", () => {
     it("should accept each provider's own id shape", () => {
       expect(isValidExternalAddonId("Curse", "1001")).toBeTrue();
