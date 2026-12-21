@@ -4,7 +4,7 @@ import * as log from "electron-log/main";
 import { find } from "lodash";
 import minimist = require("minimist");
 import { arch as osArch, release as osRelease, type as osType } from "os";
-import { join } from "path";
+import { basename, join } from "path";
 import { pathToFileURL } from "url";
 import { inspect } from "util";
 
@@ -53,6 +53,7 @@ import { getAssetPath, getBundleDir, getPreloadPath, getRendererIndexPath } from
 
 import { validateGpuCache } from "./utils/gpu-cache-buster";
 import { AppEnv } from "./env/environment";
+import { offerAppImageMenu } from "./services/appimage-menu";
 
 // Started by the wowup-shell bootstrap, which has already set up logging, taken the single instance lock and
 // registered the protocol handler.
@@ -115,6 +116,7 @@ log.info("USER_AGENT", USER_AGENT);
 let appIsQuitting = false;
 let win: BrowserWindow | null = null;
 let loadFailCount = 0;
+let appImageMenuChecked = false;
 
 initializeDefaultPreferences();
 
@@ -332,7 +334,24 @@ function createWindow(): BrowserWindow {
   windowState.applyWindowBoundsToConfig(windowOptions);
 
   // Create the browser window.
-  win = new BrowserWindow(windowOptions);
+  const window = new BrowserWindow(windowOptions);
+  win = window;
+  window.once("show", () => {
+    if (!app.isPackaged || appImageMenuChecked) return;
+    appImageMenuChecked = true;
+    const name = AppEnv.buildFlavor === "ow" ? "WowUp-CF" : "WowUp";
+    void offerAppImageMenu(basename(process.execPath), app.getPath("userData"), async () => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        title: name,
+        message: `Add ${name} to your applications menu?`,
+        buttons: ["Add to Applications", "Skip"],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      return response === 0;
+    }).catch((err) => log.warn("Could not register the AppImage launcher", err));
+  });
   windowState.trackWindowPlacement(win);
 
   windowState.restoreMainWindowBounds(win);

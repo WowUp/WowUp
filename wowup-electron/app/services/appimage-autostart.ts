@@ -51,7 +51,7 @@ export class AppImageAutoLaunch {
   }
 }
 
-function quoteExecPath(path: string): string {
+export function quoteExecPath(path: string): string {
   // The desktop entry parser unescapes the string before parsing the quoted command.
   const escaped = path
     .replace(/["`$\\]/g, "\\$&")

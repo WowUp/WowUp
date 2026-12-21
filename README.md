@@ -33,6 +33,9 @@ If you feel like helping us test the latest and greatest changes beta builds are
 
 ### Add the AppImage to your Linux application menu
 
+Choose **Add to Applications** when WowUp asks on its first visible launch. You can then search
+for **WowUp** or **WowUp-CF** or pin its icon from your desktop's application menu.
+
 On CachyOS, open **CachyOS Package Installer**, enable **AppImage** in its settings if needed, and
 drop the downloaded WowUp AppImage onto the **AppImage** page. Confirm the installation.
 On other distributions, use an [AppImage desktop integration tool](https://docs.appimage.org/user-guide/run-appimages.html#integrating-appimages-into-the-desktop).
