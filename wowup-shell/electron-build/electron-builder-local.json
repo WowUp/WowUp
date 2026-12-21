@@ -45,7 +45,7 @@
     ]
   },
   "linux": {
-    "icon": "../wowup-electron/assets/wowup_logo_512np.png",
+    "icon": "../wowup-electron/src/assets/wowup_logo_purple.png",
     "target": ["AppImage"]
   },
   "flatpak": {

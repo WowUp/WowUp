@@ -67,7 +67,7 @@
     }
   },
   "linux": {
-    "icon": "../wowup-electron/assets/wowup_logo_cf.png",
+    "icon": "../wowup-electron/src/assets/wowup_logo_cf.png",
     "target": ["AppImage"],
     "asarUnpack": "**/*.node"
   },
