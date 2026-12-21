@@ -45,7 +45,7 @@
     ]
   },
   "linux": {
-    "icon": "electron-build/flatpak/",
+    "icon": "../wowup-electron/assets/wowup_logo_512np.png",
     "target": ["AppImage"]
   },
   "flatpak": {
