@@ -31,6 +31,17 @@ The latest WowUp release is always available on our website [wowup.io](https://w
 
 If you feel like helping us test the latest and greatest changes beta builds are available on [GitHub](https://github.com/WowUp/WowUp/releases)
 
+### Add the AppImage to your Linux application menu
+
+On CachyOS, open **CachyOS Package Installer**, enable **AppImage** in its settings if needed, and
+drop the downloaded WowUp AppImage onto the **AppImage** page. Confirm the installation.
+On other distributions, use an [AppImage desktop integration tool](https://docs.appimage.org/user-guide/run-appimages.html#integrating-appimages-into-the-desktop).
+
+The AppImage bundles a `.desktop` file and the WowUp icon. The installer registers a launcher from
+them in your user applications directory, usually `~/.local/share/applications`, with a command
+that opens the installed AppImage. Search for **WowUp** or **WowUp-CF** (CurseForge) in your
+application menu and select its icon to launch it.
+
 ### Community Support Alternatives
 
 #### [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/)
