@@ -31,6 +31,16 @@ The latest WowUp release is always available on our website [wowup.io](https://w
 
 If you feel like helping us test the latest and greatest changes beta builds are available on [GitHub](https://github.com/WowUp/WowUp/releases)
 
+### Add the AppImage to your Linux application menu
+
+Choose **Add to Applications** when WowUp asks on its first visible launch. You can then search
+for **WowUp** or **WowUp-CF** or pin its icon from your desktop's application menu.
+
+The AppImage bundles a `.desktop` file and the WowUp icon. After you accept, WowUp registers a
+launcher from them in your user applications directory, usually `~/.local/share/applications`, with a command
+that opens the installed AppImage. Search for **WowUp** or **WowUp-CF** (CurseForge) in your
+application menu and select its icon to launch it.
+
 ### Community Support Alternatives
 
 #### [WinGet](https://learn.microsoft.com/en-us/windows/package-manager/winget/)
