@@ -450,7 +450,6 @@ export class WowUpService {
     } else {
       await this._electronService.setLoginItemSettings({
         openAtLogin: startWithSystem,
-        openAsHidden: this._electronService.isMac ? startMinimized : false,
         args: this._electronService.isWin ? (startMinimized ? ["--hidden"] : []) : [],
       });
     }

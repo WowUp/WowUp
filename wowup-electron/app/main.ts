@@ -611,7 +611,7 @@ function canStartHidden() {
       console.log(`launchItem: ${li.name} args -> ${li.args.join(",")}`);
     });
   }
-  return argv.hidden || loginItems.wasOpenedAsHidden;
+  return argv.hidden;
 }
 
 function getUserAgent() {
