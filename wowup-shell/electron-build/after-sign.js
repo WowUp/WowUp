@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const electron_notarize = require('@electron/notarize');
+const { verifyWindowsSignature } = require('./windows-signature');
 
 // Pull in signing env vars
 require('dotenv').config({
@@ -9,6 +10,11 @@ require('dotenv').config({
 })
 
 module.exports = async function (params) {
+  verifyWindowsSignature(
+    params.packager,
+    path.join(params.appOutDir, `${params.packager.appInfo.productFilename}.exe`)
+  );
+
   // Only notarize the app on Mac OS only.
   if (process.platform !== 'darwin') {
     return;
