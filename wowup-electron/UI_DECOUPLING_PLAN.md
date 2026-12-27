@@ -455,8 +455,12 @@ Step 3 ✅ apart from the checks left at the end
       install with progress, remove, WTF backup and restore, zoom, deep links, every
       options section (Overwolf), the wago ads view and the Overwolf `owadview`. A production wago build
       loading from disk: startup, sync events, renderer logs reaching main with stacks.
-- [ ] Not checked: macOS, Linux (start with system), start minimized, the app and bundle update prompts,
-      the wago and Overwolf consent windows, the native zoom menu.
+- [x] Update prompts, in a production wago build with the updater events fired from main: the footer states
+      and progress, the install prompt (can't be dismissed, calls `quitAndInstall`), the unsupported-OS
+      message, and the bundle prompt: later, asked again after a reload, overdue, revoked, and a real restart
+      into a new process. The download and the installer itself weren't run.
+- [ ] Not checked: macOS, Linux (start with system), start minimized, the wago and Overwolf consent windows,
+      the native zoom menu.
 
 Done when: the main window runs with `nodeIntegration: false` / `contextIsolation: true`, the
 renderer builds as `target: "web"`, lint blocks Node imports in `src/app`, and the manual check
