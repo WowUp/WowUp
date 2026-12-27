@@ -46,7 +46,7 @@ describe("OptionsAppSectionComponent", () => {
     electronServiceSpy = jasmine.createSpyObj(
       "ElectronService",
       {
-        onRendererEvent: () => undefined,
+        on: () => () => undefined,
         isDefaultProtocolClient: Promise.resolve(false),
       },
       {

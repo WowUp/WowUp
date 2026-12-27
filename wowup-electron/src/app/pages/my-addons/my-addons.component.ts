@@ -11,7 +11,6 @@ import {
   SortChangedEvent,
 } from "ag-grid-community";
 import * as _ from "lodash";
-import { join } from "path";
 import { BehaviorSubject, combineLatest, from, fromEvent, Observable, of, Subject, Subscription, zip } from "rxjs";
 import {
   catchError,
@@ -62,7 +61,6 @@ import { SessionService } from "../../services/session/session.service";
 import { SnackbarService } from "../../services/snackbar/snackbar.service";
 import { WarcraftInstallationService } from "../../services/warcraft/warcraft-installation.service";
 import { WarcraftService } from "../../services/warcraft/warcraft.service";
-import { WowUpAddonService } from "../../services/wowup/wowup-addon.service";
 import { WowUpService } from "../../services/wowup/wowup.service";
 import * as AddonUtils from "../../utils/addon.utils";
 import { stringIncludes } from "../../utils/string.utils";
@@ -264,7 +262,6 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     private _dialog: MatDialog,
     private _dialogFactory: DialogFactory,
     private _cdRef: ChangeDetectorRef,
-    private _wowUpAddonService: WowUpAddonService,
     private _translateService: TranslateService,
     private _snackbarService: SnackbarService,
     private _pushService: PushService,
@@ -544,11 +541,6 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
       console.debug("onRefresh");
       await this._addonService.syncAllClients();
 
-      const selectedWowInstall = this._sessionService.getSelectedWowInstallation();
-      if (selectedWowInstall !== undefined) {
-        await this._wowUpAddonService.updateForInstallation(selectedWowInstall);
-      }
-
       await this.loadAddons();
       await this.updateBadgeCount();
     } catch (e) {
@@ -726,9 +718,7 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
 
   public async onShowFolder(addon: Addon, folder: string): Promise<void> {
     try {
-      const addonPath = this._addonService.getInstallBasePath(addon);
-      const folderPath = join(addonPath, folder);
-      await this.electronService.openPath(folderPath);
+      await this._addonService.showInstalledFolder(addon, folder);
     } catch (err) {
       console.error(err);
     }

@@ -1,8 +1,7 @@
-import { createHash } from "crypto";
 import { DAY_SECONDS, HOUR_SECONDS, MONTH_SECONDS, YEAR_SECONDS } from "../../common/constants";
 
-export function strIsNotNullOrEmpty(value?: string): boolean{
-  return typeof value === 'string' && value.length > 0;
+export function strIsNotNullOrEmpty(value?: string): boolean {
+  return typeof value === "string" && value.length > 0;
 }
 
 export function stringIncludes(value: string | undefined, search: string): boolean {
@@ -24,13 +23,6 @@ export function camelToSnakeCase(str: string): string {
 
   const originalStart = str.charAt(0);
   return originalStart + str.slice(1).replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-}
-
-/**
- * Get the sha1 hash of a string
- */
-export function getSha1Hash(str: string): string {
-  return createHash("sha1").update(str).digest("hex");
 }
 
 export function capitalizeString(str: string): string {

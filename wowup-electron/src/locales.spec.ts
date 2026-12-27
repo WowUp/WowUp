@@ -1,24 +1,31 @@
 /* eslint-disable */
 import { TestBed } from "@angular/core/testing";
 import { TranslateCompiler, TranslateLoader, TranslateModule, TranslateService } from "@ngx-translate/core";
-import fs from "fs";
-import path from "path";
 import flatten from "flat";
 import { catchError, firstValueFrom, Observable, of } from "rxjs";
 import MessageFormat, { MessageFormatOptions } from "@messageformat/core";
 
-const LOCALES = ["cs", "de", "en", "es", "fr", "it", "ko", "nb", "pl", "pt", "ru", "zh-TW", "zh"];
-// __dirname in the Karma Electron renderer points inside the electron package, not at this file,
-// so resolve from the working directory instead (npm scripts run from the wowup-electron package root).
-const LOCALE_DIR = path.join(process.cwd(), "src", "assets", "i18n");
+import cs from "./assets/i18n/cs.json";
+import de from "./assets/i18n/de.json";
+import en from "./assets/i18n/en.json";
+import es from "./assets/i18n/es.json";
+import fr from "./assets/i18n/fr.json";
+import itIT from "./assets/i18n/it.json";
+import ko from "./assets/i18n/ko.json";
+import nb from "./assets/i18n/nb.json";
+import pl from "./assets/i18n/pl.json";
+import pt from "./assets/i18n/pt.json";
+import ru from "./assets/i18n/ru.json";
+import zhTW from "./assets/i18n/zh-TW.json";
+import zh from "./assets/i18n/zh.json";
+
+const LOCALE_FILES: Record<string, object> = { cs, de, en, es, fr, it: itIT, ko, nb, pl, pt, ru, "zh-TW": zhTW, zh };
+const LOCALES = Object.keys(LOCALE_FILES);
 
 const LOCALE_SET = {};
 
 function loadLocale(code: string) {
-  const localeJson = fs.readFileSync(path.join(LOCALE_DIR, `${code}.json`), {
-    encoding: "utf-8",
-  });
-  const localeObj = JSON.parse(localeJson);
+  const localeObj = LOCALE_FILES[code];
 
   LOCALE_SET[code] = flatten(localeObj);
 
@@ -129,6 +136,8 @@ describe("LocaleTest", () => {
             .subscribe((tx) => {
               console.log(`TX ${tx}`);
               expect(tx === lk).toBeFalse();
+              // MessageFormat takes {name}; {{name}} leaves braces around the value
+              expect(tx).not.toMatch(/[{}]/);
               done();
             });
         });

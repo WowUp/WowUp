@@ -4,7 +4,7 @@ import * as log from "electron-log/main";
 import { WowClientType, WowInstallation } from "wowup-lib-core";
 
 import { WOW_FOREVER_FOLDER, WOW_INSTALLATIONS_KEY } from "../../../src/common/constants";
-import { normalizeInstallationPath } from "../../../src/common/warcraft";
+import { normalizeInstallationPath } from "./installation-path";
 
 /** Stored Warcraft installations: CRUD over the preference store. */
 export class WarcraftInstallationService {

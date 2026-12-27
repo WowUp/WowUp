@@ -5,8 +5,3 @@ export interface IpcRequest {
 export interface GetDirectoryTreeOptions {
   includeHash?: boolean;
 }
-
-export interface GetDirectoryTreeRequest {
-  dirPath: string;
-  opts?: GetDirectoryTreeOptions;
-}

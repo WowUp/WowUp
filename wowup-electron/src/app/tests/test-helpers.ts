@@ -8,14 +8,14 @@ import { MatModule } from "../modules/mat-module";
 export function mockPreload(): void {
   window.installId = "test-install-id";
   window.platform = "win32";
+  window.isPortable = false;
+  window.baseBgColor = "#444444";
+  window.log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
   window.wowup = {
-    onRendererEvent: () => {},
-    onceRendererEvent: () => {},
     openExternal: async () => {},
-    openPath: () => Promise.resolve(""),
     rendererInvoke: () => Promise.resolve(undefined),
-    rendererOff: () => {},
-    rendererOn: () => {},
+    rendererOn: () => () => {},
+    rendererOnce: () => () => {},
     rendererSend: () => {},
   };
 }

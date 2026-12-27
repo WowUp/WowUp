@@ -26,19 +26,7 @@ export const WOWUP_DATA_ADDON_FOLDER_NAME = "wowup_data_addon";
 export const WOWUP_ASSET_FOLDER_NAME = "WowUpAddon";
 
 // IPC CHANNELS
-export const IPC_COPY_DIRECTORY_CHANNEL = "copy-directory";
-export const IPC_CREATE_DIRECTORY_CHANNEL = "create-directory";
-export const IPC_DELETE_DIRECTORY_CHANNEL = "delete-directory";
-export const IPC_STAT_DIRECTORY_CHANNEL = "stat-directory";
-export const IPC_LIST_DIRECTORIES_CHANNEL = "list-directories";
-export const IPC_STAT_FILES_CHANNEL = "stat-files";
-export const IPC_PATH_EXISTS_CHANNEL = "path-exists";
-export const IPC_LIST_FILES_CHANNEL = "list-files";
-export const IPC_READ_FILE_CHANNEL = "read-file";
-export const IPC_WRITE_FILE_CHANNEL = "write-file";
-export const IPC_UNZIP_FILE_CHANNEL = "unzip-file";
-export const IPC_COPY_FILE_CHANNEL = "copy-file";
-export const IPC_SHOW_DIRECTORY = "show-directory";
+export const IPC_SHOW_APP_FOLDER = "show-app-folder";
 export const IPC_GET_ASSET_FILE_PATH = "get-asset-file-path";
 export const IPC_CREATE_TRAY_MENU_CHANNEL = "create-tray-menu";
 export const IPC_CREATE_APP_MENU_CHANNEL = "create-app-menu";
@@ -81,7 +69,6 @@ export const IPC_GET_LOCALE = "get-locale";
 export const IPC_GET_LAUNCH_ARGS = "get-launch-args";
 export const IPC_GET_LOGIN_ITEM_SETTINGS = "get-login-item-settings";
 export const IPC_SET_LOGIN_ITEM_SETTINGS = "set-login-item-settings";
-export const IPC_LIST_ENTRIES = "list-entries";
 export const IPC_IS_DEFAULT_PROTOCOL_CLIENT = "is-default-protocol-client";
 export const IPC_SET_AS_DEFAULT_PROTOCOL_CLIENT = "set-as-default-protocol-client";
 export const IPC_REMOVE_AS_DEFAULT_PROTOCOL_CLIENT = "remove-as-default-protocol-client";
@@ -97,7 +84,6 @@ export const IPC_ADDONS_GET_BY_EXTERNAL_IDS = "addons-get-by-external-ids";
 export const IPC_ADDONS_GET_AVAILABLE_FOR_UPDATE = "addons-get-available-for-update";
 export const IPC_ADDONS_GET_AUTO_UPDATE_ENABLED = "addons-get-auto-update-enabled";
 export const IPC_GET_PENDING_OPEN_URLS = "get-pending-open-urls";
-export const IPC_GET_DIRECTORY_TREE = "get-directory-tree";
 export const IPC_SYSTEM_PREFERENCES_GET_USER_DEFAULT = "system-preferences-get-user-default";
 export const IPC_SHOW_OPEN_DIALOG = "show-open-dialog";
 export const IPC_APP_UPDATE_STATE = "app-update-state";
@@ -115,8 +101,6 @@ export const IPC_PUSH_SUBSCRIBE = "push-subscribe";
 export const IPC_PUSH_NOTIFICATION = "push-notification";
 
 // WARCRAFT CONTROLLER
-export const IPC_WARCRAFT_GET_BLIZZARD_AGENT_PATH = "warcraft-get-blizzard-agent-path";
-export const IPC_WARCRAFT_GET_INSTALLED_PRODUCTS = "warcraft-get-installed-products";
 export const IPC_WARCRAFT_GET_EXECUTABLE_NAME = "warcraft-get-executable-name";
 export const IPC_WARCRAFT_GET_CLIENT_TYPE_FOR_BINARY = "warcraft-get-client-type-for-binary";
 export const IPC_WARCRAFT_IS_WOW_APPLICATION = "warcraft-is-wow-application";
@@ -130,13 +114,12 @@ export const IPC_WARCRAFT_INSTALLATIONS_REMOVE = "warcraft-installations-remove"
 export const IPC_WARCRAFT_INSTALLATIONS_UPDATE = "warcraft-installations-update";
 export const IPC_WARCRAFT_INSTALLATIONS_REORDER = "warcraft-installations-reorder";
 export const IPC_WARCRAFT_INSTALLATIONS_SET_SELECTED = "warcraft-installations-set-selected";
-export const IPC_WARCRAFT_INSTALLATIONS_SET_GAME_VERSIONS = "warcraft-installations-set-game-versions";
+export const IPC_WARCRAFT_INSTALLATIONS_IMPORT = "warcraft-installations-import";
+export const IPC_WARCRAFT_INSTALLATIONS_REFRESH_GAME_VERSIONS = "warcraft-installations-refresh-game-versions";
+export const IPC_WARCRAFT_INSTALLATIONS_SHOW_FOLDER = "warcraft-installations-show-folder";
 export const IPC_WARCRAFT_LIST_ADDONS = "warcraft-list-addons";
-export const IPC_WARCRAFT_GET_ADDON_FOLDER = "warcraft-get-addon-folder";
-
-// TOC CONTROLLER
-export const IPC_TOC_PARSE = "toc-parse";
-export const IPC_TOC_GET_ALL_TOCS = "toc-get-all-tocs";
+export const IPC_WARCRAFT_GET_ADDON_TOCS = "warcraft-get-addon-tocs";
+export const IPC_WARCRAFT_SHOW_ADDON_FOLDER = "warcraft-show-addon-folder";
 
 // ADDON SCAN CONTROLLER
 export const IPC_ADDON_SCAN_PREPARE = "addons-scan-prepare";
@@ -144,6 +127,19 @@ export const IPC_ADDON_SCAN = "addons-scan";
 export const IPC_ADDON_SCAN_EVENT = "addons-scan-event";
 export const IPC_ADDON_SYNC_ALL = "addons-sync-all";
 export const IPC_ADDON_SYNC_EVENT = "addons-sync-event";
+export const IPC_WTF_GET_LOCATIONS = "wtf-get-locations";
+export const IPC_WTF_GET_CONTENTS = "wtf-get-contents";
+export const IPC_WTF_GET_ACCOUNTS = "wtf-get-accounts";
+export const IPC_WTF_GET_SERVERS = "wtf-get-servers";
+export const IPC_WTF_GET_CHARACTERS = "wtf-get-characters";
+export const IPC_WTF_GET_CHARACTER_VARIABLES = "wtf-get-character-variables";
+export const IPC_WTF_GET_GLOBAL_VARIABLES = "wtf-get-global-variables";
+export const IPC_WTF_GET_BACKUPS = "wtf-get-backups";
+export const IPC_WTF_CREATE_BACKUP = "wtf-create-backup";
+export const IPC_WTF_BACKUP_PROGRESS = "wtf-backup-progress";
+export const IPC_WTF_DELETE_BACKUP = "wtf-delete-backup";
+export const IPC_WTF_APPLY_BACKUP = "wtf-apply-backup";
+export const IPC_WTF_SHOW_BACKUP_FOLDER = "wtf-show-backup-folder";
 export const IPC_ADDON_INSTALL = "addons-install";
 export const IPC_ADDON_INSTALL_PROGRESS = "addons-install-progress";
 export const IPC_ADDON_REMOVE = "addons-remove";

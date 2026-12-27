@@ -1,16 +1,15 @@
 import { Injectable } from "@angular/core";
 
 import {
-  IPC_WARCRAFT_GET_ADDON_FOLDER,
-  IPC_WARCRAFT_GET_BLIZZARD_AGENT_PATH,
+  IPC_WARCRAFT_GET_ADDON_TOCS,
   IPC_WARCRAFT_GET_CLIENT_TYPE_FOR_BINARY,
   IPC_WARCRAFT_GET_EXECUTABLE_EXTENSION,
   IPC_WARCRAFT_GET_EXECUTABLE_NAME,
-  IPC_WARCRAFT_GET_INSTALLED_PRODUCTS,
   IPC_WARCRAFT_IS_WOW_APPLICATION,
   IPC_WARCRAFT_LIST_ADDONS,
+  IPC_WARCRAFT_SHOW_ADDON_FOLDER,
 } from "../../../common/constants";
-import { AddonFolder, InstalledProduct, WowClientType } from "wowup-lib-core";
+import { AddonFolder, Toc, WowClientType } from "wowup-lib-core";
 
 import { ElectronService } from "../electron/electron.service";
 
@@ -20,14 +19,6 @@ import { ElectronService } from "../electron/electron.service";
 export class WarcraftApiService {
   public constructor(private readonly _electronService: ElectronService) {}
 
-  public getBlizzardAgentPath(): Promise<string> {
-    return this._electronService.invoke(IPC_WARCRAFT_GET_BLIZZARD_AGENT_PATH);
-  }
-
-  public getInstalledProducts(agentPath: string): Promise<Map<WowClientType, InstalledProduct>> {
-    return this._electronService.invoke(IPC_WARCRAFT_GET_INSTALLED_PRODUCTS, agentPath);
-  }
-
   public getExecutableName(clientType: WowClientType): Promise<string> {
     return this._electronService.invoke(IPC_WARCRAFT_GET_EXECUTABLE_NAME, clientType);
   }
@@ -36,19 +27,24 @@ export class WarcraftApiService {
     return this._electronService.invoke(IPC_WARCRAFT_GET_CLIENT_TYPE_FOR_BINARY, binaryPath);
   }
 
-  public isWowApplication(appName: string): Promise<boolean> {
-    return this._electronService.invoke(IPC_WARCRAFT_IS_WOW_APPLICATION, appName);
+  public isWowApplication(appPath: string): Promise<boolean> {
+    return this._electronService.invoke(IPC_WARCRAFT_IS_WOW_APPLICATION, appPath);
   }
 
   public getExecutableExtension(): Promise<string> {
     return this._electronService.invoke(IPC_WARCRAFT_GET_EXECUTABLE_EXTENSION);
   }
 
-  public listAddons(addonFolderPath: string, scanSymlinks = false): Promise<AddonFolder[]> {
-    return this._electronService.invoke(IPC_WARCRAFT_LIST_ADDONS, addonFolderPath, scanSymlinks);
+  public listAddons(installationId: string): Promise<AddonFolder[]> {
+    return this._electronService.invoke(IPC_WARCRAFT_LIST_ADDONS, installationId);
   }
 
-  public getAddonFolder(addonFolderPath: string, dir: string): Promise<AddonFolder | undefined> {
-    return this._electronService.invoke(IPC_WARCRAFT_GET_ADDON_FOLDER, addonFolderPath, dir);
+  /** The toc each of these addon folders loads on this installation's client */
+  public getAddonTocs(installationId: string, folderNames: string[]): Promise<Toc[]> {
+    return this._electronService.invoke(IPC_WARCRAFT_GET_ADDON_TOCS, installationId, folderNames);
+  }
+
+  public showAddonFolder(installationId: string, folderName: string): Promise<void> {
+    return this._electronService.invoke(IPC_WARCRAFT_SHOW_ADDON_FOLDER, installationId, folderName);
   }
 }

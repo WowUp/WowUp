@@ -16,11 +16,12 @@ import {
   IPC_RESTART_APP,
   IPC_SET_AS_DEFAULT_PROTOCOL_CLIENT,
   IPC_SET_LOGIN_ITEM_SETTINGS,
-  IPC_SHOW_DIRECTORY,
+  IPC_SHOW_APP_FOLDER,
   IPC_SHOW_OPEN_DIALOG,
   IPC_SYSTEM_PREFERENCES_GET_USER_DEFAULT,
   IPC_UPDATE_APP_BADGE,
 } from "../../src/common/constants";
+import { AppFolder } from "../../src/common/models/app-folder";
 import {
   isDefaultProtocolClient,
   removeAsDefaultProtocolClient,
@@ -28,6 +29,7 @@ import {
 } from "../../../wowup-shell/contract/protocol-client";
 import { getShell } from "../../../wowup-shell/contract/shell-api";
 import { getAssetPath } from "../bundle-paths";
+import { setLoginItemSettings } from "../services/login-item";
 import { ipcHandle, IpcController } from "./ipc-controller";
 
 type UserDefaultType = "string" | "boolean" | "integer" | "float" | "double" | "url" | "array" | "dictionary";
@@ -39,9 +41,11 @@ export interface AppControllerLogger {
 
 /** App-wide os integration: versions, login item, protocol client, dialogs, shell, clipboard, quitting */
 export class AppController implements IpcController {
+  /** @param _beforeQuit awaited before the app quits at the renderer's request (`--quit`) */
   public constructor(
     private readonly _takePendingOpenUrls: () => string[],
     private readonly _log: AppControllerLogger,
+    private readonly _beforeQuit: () => Promise<void>,
   ) {}
 
   public register(): void {
@@ -59,7 +63,7 @@ export class AppController implements IpcController {
     ipcHandle(IPC_GET_LOGIN_ITEM_SETTINGS, () => app.getLoginItemSettings());
     ipcHandle(IPC_SET_LOGIN_ITEM_SETTINGS, (_evt, settings: Settings) => {
       this._log.info("[LoginItemSettings]", settings);
-      app.setLoginItemSettings(settings);
+      return setLoginItemSettings(settings);
     });
     ipcHandle(IPC_IS_DEFAULT_PROTOCOL_CLIENT, (_evt, protocol: string) => isDefaultProtocolClient(protocol));
     ipcHandle(IPC_SET_AS_DEFAULT_PROTOCOL_CLIENT, (_evt, protocol: string) => setAsDefaultProtocolClient(protocol));
@@ -69,8 +73,12 @@ export class AppController implements IpcController {
     ipcHandle(IPC_UPDATE_APP_BADGE, (_evt, count: number) => app.setBadgeCount(count));
 
     ipcHandle(IPC_SHOW_OPEN_DIALOG, (_evt, options: OpenDialogOptions) => dialog.showOpenDialog(options));
-    ipcHandle(IPC_SHOW_DIRECTORY, (_evt, dirPath: string) => shell.openPath(dirPath));
-    ipcHandle("show-item-in-folder", (_evt, itemPath: string) => shell.showItemInFolder(itemPath));
+    ipcHandle(IPC_SHOW_APP_FOLDER, async (_evt, folder: AppFolder) => {
+      const error = await shell.openPath(folder === "logs" ? getShell().logPath : app.getPath("userData"));
+      if (error) {
+        throw new Error(error);
+      }
+    });
     ipcHandle("clipboard-read-text", () => clipboard.readText());
     ipcHandle("base64-encode", (_evt, content: string) => Buffer.from(content).toString("base64"));
     ipcHandle("base64-decode", (_evt, content: string) => Buffer.from(content, "base64").toString("utf-8"));
@@ -80,8 +88,9 @@ export class AppController implements IpcController {
       app.relaunch();
       app.quit();
     });
-    ipcHandle(IPC_QUIT_APP, () => {
+    ipcHandle(IPC_QUIT_APP, async () => {
       this._log.info(`[QuitApp]`);
+      await this._beforeQuit();
       app.quit();
     });
 

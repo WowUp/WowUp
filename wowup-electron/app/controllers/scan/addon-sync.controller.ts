@@ -10,10 +10,12 @@ export class AddonSyncController implements IpcController {
    * @param onScanComplete run after every completed scan, whatever the outcome. Used to trace renderer
    * memory across repeated scans, which is the only way to tell a leak from v8 simply not handing back
    * the heap it grew for one scan's worth of objects.
+   * @param onSyncComplete run after a sync of every installation succeeds. Not awaited.
    */
   public constructor(
     private readonly _syncService: AddonSyncService,
     private readonly _onScanComplete?: () => void,
+    private readonly _onSyncComplete?: () => void,
   ) {}
 
   public register(): void {
@@ -33,6 +35,7 @@ export class AddonSyncController implements IpcController {
       log.error("Failed to sync addons", e);
       throw e;
     }
+    this._onSyncComplete?.();
   }
 
   private async scan(request: ScanAddonsRequest) {

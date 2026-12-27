@@ -17,13 +17,13 @@ export class ZoomService {
 
   public constructor(
     private _electronService: ElectronService,
-    private _preferenceStorageService: PreferenceStorageService
+    private _preferenceStorageService: PreferenceStorageService,
   ) {
     this.getZoomFactor()
       .then((zoom) => this._zoomFactorChangeSrc.next(zoom))
       .catch(() => console.error("Failed to set initial zoom"));
 
-    window.wowup.onRendererEvent("zoom-changed", (_evt, zoomDirection: string) => {
+    this._electronService.on("zoom-changed", (zoomDirection: string) => {
       this.onWindowZoomChanged(zoomDirection).catch((e) => console.error(e));
     });
   }

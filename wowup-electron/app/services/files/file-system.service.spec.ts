@@ -49,16 +49,9 @@ describe("FileSystemService", () => {
     });
   });
 
-  describe("listFiles / listEntries", () => {
+  describe("listFiles", () => {
     it("matches names against the glob", async () => {
       expect(await service.listFiles(root, "*.toc")).to.deep.equal(["AddonA.toc"]);
-
-      const entries = await service.listEntries(root, "Addon*");
-      expect(entries.map((e) => [e.name, e.isDirectory, e.isFile]).sort()).to.deep.equal([
-        ["AddonA", true, false],
-        ["AddonA.toc", false, true],
-        ["AddonB", true, false],
-      ]);
     });
 
     it("lists no files for a folder that isn't there", async () => {

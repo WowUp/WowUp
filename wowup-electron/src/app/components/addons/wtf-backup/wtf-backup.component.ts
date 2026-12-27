@@ -3,11 +3,12 @@ import { TranslateService } from "@ngx-translate/core";
 import { BehaviorSubject, from, of } from "rxjs";
 import { catchError, first, map, switchMap } from "rxjs/operators";
 import { WowInstallation } from "wowup-lib-core";
-import { ElectronService } from "../../../services";
+
 import { DialogFactory } from "../../../services/dialog/dialog.factory";
 import { SessionService } from "../../../services/session/session.service";
 import { SnackbarService } from "../../../services/snackbar/snackbar.service";
-import { WtfBackup, WtfService } from "../../../services/wtf/wtf.service";
+import { WtfBackup } from "../../../../common/models/wtf";
+import { WtfApiService } from "../../../services/api/wtf-api.service";
 import { formatSize } from "../../../utils/number.utils";
 
 interface WtfBackupViewModel {
@@ -31,27 +32,28 @@ export class WtfBackupComponent implements OnInit {
   public readonly selectedInstallation: WowInstallation;
   public readonly hasBackups$ = this.backups$.pipe(map((backups) => backups.length > 0));
   public readonly backupCt$ = this.backups$.pipe(map((backups) => backups.length));
-  public readonly backupPath: string;
+  public backupPath = "";
 
   public constructor(
-    private _electronService: ElectronService,
     private _sessionService: SessionService,
-    private _wtfService: WtfService,
+    private _wtfApiService: WtfApiService,
     private _snackbarService: SnackbarService,
     private _dialogFactory: DialogFactory,
-    private _translateService: TranslateService
+    private _translateService: TranslateService,
   ) {
     this.selectedInstallation = this._sessionService.getSelectedWowInstallation();
-    this.backupPath = this._wtfService.getBackupPath(this.selectedInstallation);
   }
 
   public ngOnInit(): void {
+    this._wtfApiService
+      .getLocations(this.selectedInstallation.id)
+      .then((locations) => (this.backupPath = locations.backupPath))
+      .catch((e) => console.error(e));
     this.loadBackups().catch((e) => console.error(e));
   }
 
   public async onShowFolder(): Promise<void> {
-    const backupPath = this._wtfService.getBackupPath(this.selectedInstallation);
-    await this._electronService.showItemInFolder(backupPath);
+    await this._wtfApiService.showBackupFolder(this.selectedInstallation.id);
   }
 
   public onClickApplyBackup(backup: WtfBackupViewModel): void {
@@ -73,7 +75,9 @@ export class WtfBackupComponent implements OnInit {
           this.busy$.next(true);
           this.busyText$.next("WTF_BACKUP.BUSY_TEXT.APPLYING_BACKUP");
 
-          return from(this._wtfService.applyBackup(backup.title, this.selectedInstallation)).pipe(map(() => true));
+          return from(this._wtfApiService.applyBackup(this.selectedInstallation.id, backup.title)).pipe(
+            map(() => true),
+          );
         }),
         catchError((e) => {
           console.error(e);
@@ -85,7 +89,7 @@ export class WtfBackupComponent implements OnInit {
           });
 
           return of(false);
-        })
+        }),
       )
       .subscribe((result) => {
         this.busy$.next(false);
@@ -120,8 +124,8 @@ export class WtfBackupComponent implements OnInit {
           this.busyText$.next("WTF_BACKUP.BUSY_TEXT.REMOVING_BACKUP");
           this.busy$.next(true);
 
-          return from(this._wtfService.deleteBackup(backup.title, this.selectedInstallation)).pipe(
-            switchMap(() => from(this.loadBackups()))
+          return from(this._wtfApiService.deleteBackup(this.selectedInstallation.id, backup.title)).pipe(
+            switchMap(() => from(this.loadBackups())),
           );
         }),
         catchError((e) => {
@@ -134,7 +138,7 @@ export class WtfBackupComponent implements OnInit {
           });
 
           return of(undefined);
-        })
+        }),
       )
       .subscribe(() => {
         this.busy$.next(false);
@@ -146,7 +150,7 @@ export class WtfBackupComponent implements OnInit {
     this.busy$.next(true);
 
     try {
-      await this._wtfService.createBackup(this.selectedInstallation, (count) => {
+      await this._wtfApiService.createBackup(this.selectedInstallation.id, (count) => {
         this.busyTextParams$.next({ count });
       });
       await this.loadBackups();
@@ -163,7 +167,7 @@ export class WtfBackupComponent implements OnInit {
     this.busy$.next(true);
 
     try {
-      const backups = await this._wtfService.getBackupList(this.selectedInstallation);
+      const backups = await this._wtfApiService.getBackups(this.selectedInstallation.id);
       const viewModels = backups.map((b) => this.toViewModel(b));
       this.backups$.next(viewModels);
     } catch (e) {
