@@ -459,8 +459,14 @@ Step 3 ✅ apart from the checks left at the end
       and progress, the install prompt (can't be dismissed, calls `quitAndInstall`), the unsupported-OS
       message, and the bundle prompt: later, asked again after a reload, overdue, revoked, and a real restart
       into a new process. The download and the installer itself weren't run.
-- [ ] Not checked: macOS, Linux (start with system), start minimized, the wago and Overwolf consent windows,
-      the native zoom menu.
+- [x] Start minimized (`--hidden`) in both flavors' production builds on Windows: no window shows, syncs still
+      run, and the tray icon or a second launch brings the window up.
+- [x] Consent, in the same builds. First-run dialog: declining is saved. Wago window: runs before the ad
+      loads, shows as a modal once the consent tool is up, closes when its page asks, and opens again from
+      the options. Overwolf window: opens from the first-run dialog and the options page (with
+      `isCMPRequired` forced on). The consent forms themselves weren't filled in: this region gets none
+      from wago.
+- [ ] Not checked: macOS, Linux (start with system), the native zoom menu, a consent form in a GDPR region.
 
 Done when: the main window runs with `nodeIntegration: false` / `contextIsolation: true`, the
 renderer builds as `target: "web"`, lint blocks Node imports in `src/app`, and the manual check
