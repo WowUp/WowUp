@@ -49,7 +49,7 @@ export class WarcraftInstallationService {
 
   public async reOrderInstallation(installationId: string, direction: number): Promise<void> {
     const installations = await this._installationApiService.reorder(installationId, direction);
-    this._wowInstallationsSrc.next(installations);
+    await this.publish(installations);
   }
 
   public async getWowInstallationsAsync(): Promise<WowInstallation[]> {
@@ -102,7 +102,7 @@ export class WarcraftInstallationService {
     wowInstallation.displayName = await this.getDisplayName(wowInstallation.label, typeName);
 
     const storedInstallations = await this._installationApiService.update(wowInstallation);
-    this._wowInstallationsSrc.next(storedInstallations);
+    await this.publish(storedInstallations);
   }
 
   public async selectWowClientPath(): Promise<string> {
@@ -138,13 +138,13 @@ export class WarcraftInstallationService {
     const installations = await this._installationApiService.add(installation);
 
     if (notify) {
-      this._wowInstallationsSrc.next(installations);
+      await this.publish(installations);
     }
   }
 
   public async removeWowInstallation(installation: WowInstallation): Promise<void> {
     const installations = await this._installationApiService.remove(installation.id);
-    this._wowInstallationsSrc.next(installations);
+    await this.publish(installations);
   }
 
   public async createWowInstallationForPath(applicationPath: string): Promise<WowInstallation> {
@@ -195,6 +195,11 @@ export class WarcraftInstallationService {
 
   public async showFolder(installationId: string): Promise<void> {
     await this._installationApiService.showFolder(installationId);
+  }
+
+  /** Names come first: listeners copy the display name as soon as the list is sent */
+  private async publish(installations: WowInstallation[]): Promise<void> {
+    this._wowInstallationsSrc.next(await this.withDisplayNames(installations));
   }
 
   /** The saved display name may be from an older translation, or from main, which has none */
