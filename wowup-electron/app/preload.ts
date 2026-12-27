@@ -50,14 +50,8 @@ window.addEventListener("auxclick", (event) => {
 
 try {
   if (window.opener === null) {
-    const globals = createGlobals();
-    if (process.contextIsolated) {
-      for (const [key, value] of Object.entries(globals)) {
-        contextBridge.exposeInMainWorld(key, value);
-      }
-    } else {
-      // contextBridge throws without context isolation
-      Object.assign(window, globals);
+    for (const [key, value] of Object.entries(createGlobals())) {
+      contextBridge.exposeInMainWorld(key, value);
     }
   } else {
     console.log("HAS OPENER");

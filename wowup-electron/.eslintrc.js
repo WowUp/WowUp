@@ -77,7 +77,7 @@ module.exports = {
         ],
       },
     },
-    // The renderer is heading for contextIsolation (UI_DECOUPLING_PLAN.md, Phase 8): it reaches Node and
+    // The renderer runs without Node (contextIsolation, UI_DECOUPLING_PLAN.md, Phase 8): it reaches Node and
     // Electron only through main, over the preload's window.wowup. src/common is shared with main, so it
     // stays Node-free too. Types from electron are fine (`import type`), they're erased.
     {

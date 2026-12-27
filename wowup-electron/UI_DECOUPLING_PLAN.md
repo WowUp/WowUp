@@ -336,7 +336,7 @@ Done when: a sync is one `IPC_ADDON_SYNC_ALL` call, the renderer holds no provid
 sync-error toasts, busy spinner and update badge behave as before (check manually: refresh with a
 provider offline, an ignored addon, and the timer firing during a manual refresh).
 
-## Phase 8 — Renderer Off Node (`contextIsolation` on) 🟡 Steps 1 and 2 done
+## Phase 8 — Renderer Off Node (`contextIsolation` on) 🟡 done apart from Step 3's last checks
 
 Goal: the renderer runs with `nodeIntegration: false` / `contextIsolation: true`, and everything it
 needs from Electron or Node comes through one typed object the preload exposes with
@@ -440,24 +440,23 @@ Step 2 ✅ (the switches are still as they were)
 
 ### Step 3 — flip the switches
 
-- [ ] `app/main.ts`: `nodeIntegration: false`, `contextIsolation: true`, `sandbox: false` for the main window.
+Step 3 ✅ apart from the checks left at the end
+
+- [x] `app/main.ts`: `nodeIntegration: false`, `contextIsolation: true`, `sandbox: false` for the main window.
       Without the last one Electron sandboxes the window and the preload can't load `electron-log`.
-      Webviews already get `contextIsolation: true`.
-- [ ] `angular.webpack.js`: `target = "web"`, so a Node import fails the build instead of
-      shipping.
-      Clear `.angular/cache` when switching: the old target's cache makes the build fail on `node:crypto`
-      (from `uuid`'s Node entry). With the cache off it builds and the app runs isolated.
-- [ ] Specs: make sure nothing relies on Node in the Karma Electron window. Moving the launcher to
-      Chrome headless is optional.
-- [ ] Manual check in both flavors (wago and Overwolf):
-  - startup, scan, sync, install and remove, with progress
-  - WTF explorer and a backup/restore
-  - "show in folder" and "open path"
-  - start with system and start minimized, including on Linux if possible
-  - zoom menu and shortcuts, deep links and `wowup://` protocol installs
-  - app and bundle update prompts, the wago ads view and CMP
-  - the data addon file being written
-  - logs from the renderer landing in `main.log`
+      The preload's fallback for a window without isolation is gone.
+- [x] `angular.webpack.js`: `target = "web"`, so a Node import fails the build instead of shipping. The
+      target is also part of Angular's cache name: a cache from the old target resolves `uuid` to its Node
+      entry and fails the build on `node:crypto`.
+- [x] Specs run without Node too (`src/karma.conf.js`, still in Electron). `locales.spec.ts` imports the
+      locale files instead of reading them. An error Node mode had hidden showed a mock without
+      `bundleUpdate$` in `app.component.spec.ts`.
+- [x] Checked in both flavors' dev builds on throwaway profiles and a fake client: startup, scan, sync,
+      install with progress, remove, WTF backup and restore, zoom, deep links, every
+      options section (Overwolf), the wago ads view and the Overwolf `owadview`. A production wago build
+      loading from disk: startup, sync events, renderer logs reaching main with stacks.
+- [ ] Not checked: macOS, Linux (start with system), start minimized, the app and bundle update prompts,
+      the wago and Overwolf consent windows, the native zoom menu.
 
 Done when: the main window runs with `nodeIntegration: false` / `contextIsolation: true`, the
 renderer builds as `target: "web"`, lint blocks Node imports in `src/app`, and the manual check

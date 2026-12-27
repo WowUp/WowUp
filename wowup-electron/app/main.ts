@@ -305,8 +305,10 @@ function createWindow(): BrowserWindow {
     titleBarStyle: "hidden",
     webPreferences: {
       preload: getPreloadPath(),
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      // The preload requires electron-log from the shell's node_modules, which a sandboxed one can't
+      sandbox: false,
       allowRunningInsecureContent: argv.serve,
       webSecurity: false,
       additionalArguments: [`--base-bg-color=${getBackgroundColor()}`, `--install-id=${getInstallId()}`],

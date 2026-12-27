@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/unbound-method, @typescript-eslint/no-unsafe-argument */
-import { join as pathJoin } from "path";
 import { Subject } from "rxjs";
 import {
   Addon,
@@ -112,7 +111,7 @@ describe("AddonService", () => {
     installation = {
       id: "install-1",
       clientType: WowClientType.Retail,
-      location: pathJoin("wow", "_retail_", "Wow.exe"),
+      location: "wow/_retail_/Wow.exe",
       label: "Retail",
       displayName: "Retail",
       selected: true,
