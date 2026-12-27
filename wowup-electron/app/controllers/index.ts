@@ -329,7 +329,7 @@ export function registerControllers(deps: ControllerDeps): void {
     // Registered on every flavor on purpose: a resource report is only actionable if the ow numbers
     // can be held against the wago ones.
     new MetricsController(metricsService),
-    new AppController(takePendingOpenUrls, log),
+    new AppController(takePendingOpenUrls, log, () => dataAddonService.whenIdle()),
     new WindowController(deps.window, deps.preferenceStore),
     new MenuController(deps.window),
     new PushController(),

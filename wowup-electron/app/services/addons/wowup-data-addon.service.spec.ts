@@ -161,6 +161,48 @@ describe("WowUpDataAddonService", () => {
     expect(files.get(path.join(dataAddonPath("install-1"), "data.lua"))).to.equal("data::Baganator");
   });
 
+  it("is idle only once every running update has been written", async () => {
+    installations.push(makeInstallation("install-2"));
+    addons.push(makeWowUpAddon("install-2"));
+    const releases: (() => void)[] = [];
+    const original = service["deps"].fs.writeFile;
+    service["deps"].fs.writeFile = async (filePath, contents) => {
+      await new Promise<void>((resolve) => releases.push(resolve));
+      await original(filePath, contents);
+    };
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    const updates = [service.updateAll(), service.updateForInstallations(["install-2"])];
+    let idle = false;
+    const whenIdle = service.whenIdle().then(() => (idle = true));
+
+    await flush();
+    expect(releases.length).to.be.greaterThan(0);
+    while (releases.length > 0) {
+      expect(idle).to.equal(false);
+      releases.shift()?.();
+      await flush();
+    }
+    await whenIdle;
+
+    for (const id of ["install-1", "install-2"]) {
+      expect(files.has(path.join(dataAddonPath(id), "wowup_data_addon.toc"))).to.equal(true);
+    }
+    await Promise.all(updates);
+  });
+
+  it("is idle when nothing runs, and after a failed update", async () => {
+    await service.whenIdle();
+
+    service["deps"].getInstallations = () => {
+      throw new Error("store unreadable");
+    };
+    const update = service.updateForInstallations(["install-1"]).catch((e: Error) => e.message);
+    await service.whenIdle();
+
+    expect(await update).to.equal("store unreadable");
+  });
+
   it("keeps going when one installation fails", async () => {
     installations = [makeInstallation("broken"), makeInstallation("install-1")];
     addons.push(makeWowUpAddon("broken"));

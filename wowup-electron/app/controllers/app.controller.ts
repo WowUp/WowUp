@@ -41,9 +41,11 @@ export interface AppControllerLogger {
 
 /** App-wide os integration: versions, login item, protocol client, dialogs, shell, clipboard, quitting */
 export class AppController implements IpcController {
+  /** @param _beforeQuit awaited before the app quits at the renderer's request (`--quit`) */
   public constructor(
     private readonly _takePendingOpenUrls: () => string[],
     private readonly _log: AppControllerLogger,
+    private readonly _beforeQuit: () => Promise<void>,
   ) {}
 
   public register(): void {
@@ -86,8 +88,9 @@ export class AppController implements IpcController {
       app.relaunch();
       app.quit();
     });
-    ipcHandle(IPC_QUIT_APP, () => {
+    ipcHandle(IPC_QUIT_APP, async () => {
       this._log.info(`[QuitApp]`);
+      await this._beforeQuit();
       app.quit();
     });
 

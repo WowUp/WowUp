@@ -44,6 +44,8 @@ const RAW_FILES = ["ldbicon.tga"];
 export class WowUpDataAddonService {
   private readonly _templates = new Map<string, RenderTemplate>();
 
+  private readonly _running = new Set<Promise<void>>();
+
   private _activeUpdateAll?: Promise<void>;
 
   public constructor(private readonly deps: WowUpDataAddonServiceDeps) {}
@@ -53,7 +55,7 @@ export class WowUpDataAddonService {
    * it, as every caller of a shared sync asks for one when it ends.
    */
   public updateAll(): Promise<void> {
-    this._activeUpdateAll ??= this.runUpdateAll().finally(() => {
+    this._activeUpdateAll ??= this.track(this.runUpdateAll()).finally(() => {
       this._activeUpdateAll = undefined;
     });
     return this._activeUpdateAll;
@@ -65,7 +67,27 @@ export class WowUpDataAddonService {
     }
   }
 
-  public async updateForInstallations(installationIds: string[]): Promise<void> {
+  public updateForInstallations(installationIds: string[]): Promise<void> {
+    return this.track(this.runUpdateForInstallations(installationIds));
+  }
+
+  /** Resolves once no update is running. Quitting drops writes that are still going, so it waits for this */
+  public async whenIdle(): Promise<void> {
+    while (this._running.size > 0) {
+      await Promise.allSettled(this._running);
+    }
+  }
+
+  private async track(update: Promise<void>): Promise<void> {
+    this._running.add(update);
+    try {
+      await update;
+    } finally {
+      this._running.delete(update);
+    }
+  }
+
+  private async runUpdateForInstallations(installationIds: string[]): Promise<void> {
     const ids = new Set(installationIds);
     for (const installation of this.deps.getInstallations().filter((inst) => ids.has(inst.id))) {
       await this.updateSafe(installation);
