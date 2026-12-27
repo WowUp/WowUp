@@ -22,6 +22,11 @@ jobs:
   build:
     name: Build
     runs-on: ${{ matrix.os }}
+    # Azure only lets jobs in this environment sign. Its branch rules allow develop and release/*.
+    environment: ${{ matrix.os == 'windows-2022' && 'windows-signing' || '' }}
+    permissions:
+      contents: write # Uploads the draft release
+      id-token: write # Lets the Windows job sign in to Azure
     strategy:
       fail-fast: false
       matrix:
@@ -96,31 +101,31 @@ jobs:
           cd ../wowup-shell
           npm run electron:publish
 
-      - name: Get ssl.com esigner zip file and unzip
-        if: matrix.os == 'windows-2022'
-        run: |
-          cd ./wowup-shell/electron-build
-          mkdir code_signer
-          cd ./code_signer
-          Write-Host "Downloading CodeSignTool from GitHub releases..."
-          powershell -Command "Invoke-WebRequest -Uri 'https://github.com/SSLcom/CodeSignTool/releases/download/v1.3.2/CodeSignTool-v1.3.2-windows.zip' -OutFile 'out.zip' -Verbose"
-          Write-Host "Expanding CodeSignTool archive..."
-          powershell -Command "Expand-Archive -Path 'out.zip' -DestinationPath '.' -Force -Verbose"
-          Write-Host "Done extracting CodeSignTool."
-          cd ../../..
-
       - name: Build Windows App
+        if: matrix.os == 'windows-2022'
+        env:
+          BUNDLE_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }} # Signs the manifest of the bundle the installer ships
+          BUNDLE_SIGNING_KEY_ID: ${{ secrets.BUNDLE_SIGNING_KEY_ID }}
+        run: cd ./wowup-shell && npm ci && cd ../wowup-electron && npm i && npm run build:lib && npm run lint && npm run build:prod
+
+      # GitHub's sign-in token expires within minutes, so sign in after the long build, not before it.
+      - name: Sign in to Azure
+        if: matrix.os == 'windows-2022'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Caches the signing token, which outlives the sign-in token, before electron-builder needs it.
+      - name: Get Azure signing token
+        if: matrix.os == 'windows-2022'
+        run: az account get-access-token --scope https://codesigning.azure.net/.default --query expiresOn --output tsv
+
+      - name: Sign and publish Windows App
         if: matrix.os == 'windows-2022'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
           BUNDLE_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }} # Signs the manifest of the bundle the installer ships
           BUNDLE_SIGNING_KEY_ID: ${{ secrets.BUNDLE_SIGNING_KEY_ID }}
-          WINDOWS_SIGN_USER_NAME: ${{ secrets.WINDOWS_SIGN_USER_NAME }}
-          WINDOWS_SIGN_USER_PASSWORD: ${{ secrets.WINDOWS_SIGN_USER_PASSWORD }}
-          WINDOWS_SIGN_CREDENTIAL_ID_PROD: ${{ secrets.WINDOWS_SIGN_CREDENTIAL_ID_PROD }}
-          WINDOWS_SIGN_CREDENTIAL_ID_NONPROD: ${{ secrets.WINDOWS_SIGN_CREDENTIAL_ID_NONPROD }}
-          WINDOWS_SIGN_USER_TOTP_PROD: ${{ secrets.WINDOWS_SIGN_USER_TOTP_PROD }}
-          WINDOWS_SIGN_USER_TOTP_NONPROD: ${{ secrets.WINDOWS_SIGN_USER_TOTP_NONPROD }}
-          # CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
-          # CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
-        run: cd ./wowup-shell && npm ci && cd ../wowup-electron && npm i && npm run build:lib && npm run lint && npm run build:prod && cd ../wowup-shell && npm run electron:publish
+        run: cd ./wowup-shell && npm run electron:publish

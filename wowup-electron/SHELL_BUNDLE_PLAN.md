@@ -7,8 +7,8 @@ signing request and no new installer; a signed binary is only needed when the sh
 itself changes. This file is the source of truth for what's done vs. pending; update
 the checkboxes as phases complete.
 
-Why: Windows releases are signed through SSL.com eSigner (`electron-build/sign-windows.js`),
-which bills per signature, and electron-builder calls the sign hook once per PE file
+Why: Windows releases need a paid signature (Azure Artifact Signing, `azureSignOptions` in
+the builder configs; SSL.com eSigner before that), and electron-builder signs every PE file
 (app exe, NSIS installer, uninstaller, portable exe). Authenticode only covers PE
 files, so JS/HTML/asset changes don't inherently need it — they only need it today
 because they ship inside a new installer.
@@ -266,7 +266,7 @@ or bootstrap changes. Bump `SHELL_API_VERSION` when bundles start relying on som
 new from the shell, so older shells keep getting the last bundle they can run.
 1. Run **Build WowUp Electron All** (`electron-all-build.yml`, wago) and **Build WowUp
    Electron All CF** (`electron-ow-all-build.yml`, ow). Each builds the bundle, embeds
-   it in Windows, mac and Linux installers (Windows signed through SSL.com), and uploads
+   it in Windows, mac and Linux installers (Windows signed through Azure), and uploads
    them as a draft release to `WowUp/WowUp` or `WowUp/WowUp.CF`, where electron-updater
    finds them once published. If one platform fails, **Re-run failed jobs** reruns only
    that one, without signing Windows again.

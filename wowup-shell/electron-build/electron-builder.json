@@ -24,11 +24,12 @@
   "win": {
     "icon": "electron-build/icon.ico",
     "target": ["nsis", "portable"],
-    "forceCodeSigning": false,
-    "signtoolOptions": {
-      "sign": "./electron-build/sign-windows.js",
-      "signingHashAlgorithms": ["sha256"],
-      "publisherName": "WowUp LLC"
+    "forceCodeSigning": true,
+    "azureSignOptions": {
+      "publisherName": "WowUp LLC",
+      "endpoint": "https://eus.codesigning.azure.net/",
+      "codeSigningAccountName": "wowup-signing",
+      "certificateProfileName": "wowup-public"
     }
   },
   "nsis": {
