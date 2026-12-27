@@ -136,6 +136,8 @@ describe("LocaleTest", () => {
             .subscribe((tx) => {
               console.log(`TX ${tx}`);
               expect(tx === lk).toBeFalse();
+              // MessageFormat takes {name}; {{name}} leaves braces around the value
+              expect(tx).not.toMatch(/[{}]/);
               done();
             });
         });
