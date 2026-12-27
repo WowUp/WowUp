@@ -1,16 +1,12 @@
 import * as _ from "lodash";
-import * as path from "path";
-import { firstValueFrom, from, ReplaySubject, Subject } from "rxjs";
-import { map, tap } from "rxjs/operators";
+import { firstValueFrom, ReplaySubject, Subject } from "rxjs";
 import { v4 as uuidv4 } from "uuid";
 
 import { Injectable } from "@angular/core";
 import { TranslateService } from "@ngx-translate/core";
 
-import { getWowClientFolderName, normalizeInstallationPath } from "../../../common/warcraft";
 import { getEnumName, getWowClientGroupForType } from "wowup-lib-core";
 import { ElectronService } from "../electron/electron.service";
-import { FileService } from "../files/file.service";
 import { WarcraftInstallationApiService } from "../api/warcraft-installation-api.service";
 import { WarcraftService } from "./warcraft.service";
 import { AddonChannelType, WowClientGroup, WowClientType } from "wowup-lib-core";
@@ -26,20 +22,14 @@ export class WarcraftInstallationService {
   private readonly _legacyInstallationSrc = new Subject<WowInstallation[]>();
 
   private _wowInstallations: WowInstallation[] = [];
-  private _blizzardAgentPath = "";
 
   public readonly wowInstallations$ = this._wowInstallationsSrc.asObservable();
   public readonly legacyInstallationSrc$ = this._legacyInstallationSrc.asObservable();
-
-  public get blizzardAgentPath(): string {
-    return `${this._blizzardAgentPath}`;
-  }
 
   public constructor(
     private _installationApiService: WarcraftInstallationApiService,
     private _warcraftService: WarcraftService,
     private _translateService: TranslateService,
-    private _fileService: FileService,
     private _electronService: ElectronService,
   ) {
     this._wowInstallationsSrc.subscribe((installations) => {
@@ -54,15 +44,7 @@ export class WarcraftInstallationService {
       this._wowInstallations = installations;
     });
 
-    from(this._warcraftService.getBlizzardAgentPath())
-      .pipe(
-        tap((blizzardAgentPath) => {
-          this._blizzardAgentPath = blizzardAgentPath;
-        }),
-        // switchMap((blizzardAgentPath) => this.migrateAllLegacyInstallations(blizzardAgentPath)),
-        map((blizzardAgentPath) => this.importWowInstallations(blizzardAgentPath)),
-      )
-      .subscribe();
+    this.importWowInstallations().catch((e) => console.error("Failed to import wow installations", e));
   }
 
   public async reOrderInstallation(installationId: string, direction: number): Promise<void> {
@@ -71,16 +53,7 @@ export class WarcraftInstallationService {
   }
 
   public async getWowInstallationsAsync(): Promise<WowInstallation[]> {
-    const installations = await this._installationApiService.getAll();
-    // Same as the broadcast list, the saved display name may be from an older translation
-    for (const installation of installations) {
-      try {
-        installation.displayName = await this.getInstallationDisplayName(installation);
-      } catch (e) {
-        console.warn(`Failed to regenerate display name: ${installation.label}`, e);
-      }
-    }
-    return installations;
+    return await this.withDisplayNames(await this._installationApiService.getAll());
   }
 
   public getWowInstallation(installationId: string | undefined): WowInstallation | undefined {
@@ -199,103 +172,41 @@ export class WarcraftInstallationService {
     return installation;
   }
 
-  /**
-   * Re-reads the installed game version of every installation from Battle.net's product.db.
-   * Installations product.db does not know about are cleared, so a stale version never lingers.
-   */
-  public async refreshGameVersions(notify = true): Promise<WowInstallation[]> {
-    const installations = await this.getWowInstallationsAsync();
-    const gameVersions: Record<string, string> = {};
-
-    if (this._blizzardAgentPath) {
-      const installedProducts = await this._warcraftService.getInstalledProducts(this._blizzardAgentPath);
-      const versionsByPath = new Map<string, string>();
-      for (const product of installedProducts.values()) {
-        if (!product.gameVersion) {
-          continue;
-        }
-
-        const fullProductPath = await this.getFullProductPath(product.location, product.clientType);
-        versionsByPath.set(normalizeInstallationPath(fullProductPath), product.gameVersion);
-      }
-
-      for (const installation of installations) {
-        const gameVersion = versionsByPath.get(normalizeInstallationPath(installation.location));
-        if (gameVersion) {
-          gameVersions[installation.id] = gameVersion;
-        }
-      }
-    }
-
-    if (installations.every((installation) => installation.gameVersion === gameVersions[installation.id])) {
-      return installations;
-    }
-
-    const storedInstallations = await this._installationApiService.setGameVersions(gameVersions);
-    if (notify) {
-      this._wowInstallationsSrc.next(storedInstallations);
-    }
-
-    return storedInstallations;
-  }
-
-  public async importWowInstallations(blizzardAgentPath: string): Promise<void> {
-    if (!blizzardAgentPath) {
-      console.log(`Cannot import wow installations, no agent path`);
-      await this.refreshGameVersionsSafe();
-      const installations = await this.getWowInstallationsAsync();
+  /** Re-reads the installed game version of every installation from Battle.net */
+  public async refreshGameVersions(): Promise<WowInstallation[]> {
+    const installations = await this.withDisplayNames(await this._installationApiService.refreshGameVersions());
+    const known = this._wowInstallations;
+    if (installations.some((inst) => inst.gameVersion !== known.find((k) => k.id === inst.id)?.gameVersion)) {
       this._wowInstallationsSrc.next(installations);
-      return;
     }
-
-    const installedProducts = await this._warcraftService.getInstalledProducts(blizzardAgentPath);
-
-    for (const product of Array.from(installedProducts.values())) {
-      const typeName = getEnumName(WowClientType, product.clientType);
-      const currentInstallations = await this.getWowInstallationsByClientType(product.clientType);
-
-      const label = currentInstallations.length
-        ? `${DEFAULT_NAME_TOKEN} ${currentInstallations.length + 1}`
-        : DEFAULT_NAME_TOKEN;
-      const displayName = await this.getDisplayName(label, typeName);
-
-      const fullProductPath = await this.getFullProductPath(product.location, product.clientType);
-      const normalizedProductPath = normalizeInstallationPath(fullProductPath);
-
-      if (currentInstallations.some((inst) => normalizeInstallationPath(inst.location) === normalizedProductPath)) {
-        continue;
-      }
-
-      const wowInstallation: WowInstallation = {
-        id: uuidv4(),
-        clientType: product.clientType,
-        label,
-        displayName,
-        location: fullProductPath,
-        selected: false,
-        defaultAddonChannelType: AddonChannelType.Stable,
-        defaultAutoUpdate: false,
-      };
-
-      try {
-        await this.addInstallation(wowInstallation, false);
-      } catch (e) {
-        // Ignore duplicate error
-      }
-    }
-
-    await this.refreshGameVersionsSafe();
-
-    const wowInstallations = await this.getWowInstallationsAsync();
-    this._wowInstallationsSrc.next(wowInstallations);
+    return installations;
   }
 
-  private async refreshGameVersionsSafe(): Promise<void> {
+  /** Adds the clients Battle.net installed that aren't here yet, and refreshes the game versions */
+  public async importWowInstallations(): Promise<void> {
     try {
-      await this.refreshGameVersions(false);
+      await this._installationApiService.importInstalled();
     } catch (e) {
-      console.error("Failed to refresh game versions", e);
+      console.error("Failed to import wow installations", e);
     }
+
+    this._wowInstallationsSrc.next(await this.getWowInstallationsAsync());
+  }
+
+  public async showFolder(installationId: string): Promise<void> {
+    await this._installationApiService.showFolder(installationId);
+  }
+
+  /** The saved display name may be from an older translation, or from main, which has none */
+  private async withDisplayNames(installations: WowInstallation[]): Promise<WowInstallation[]> {
+    for (const installation of installations) {
+      try {
+        installation.displayName = await this.getInstallationDisplayName(installation);
+      } catch (e) {
+        console.warn(`Failed to regenerate display name: ${installation.label}`, e);
+      }
+    }
+    return installations;
   }
 
   private async getDisplayName(label: string, typeName: string): Promise<string> {
@@ -309,11 +220,5 @@ export class WarcraftInstallationService {
     }
 
     return finalLabel;
-  }
-
-  private async getFullProductPath(location: string, clientType: WowClientType): Promise<string> {
-    const clientFolderName = getWowClientFolderName(clientType);
-    const executableName = await this._warcraftService.getExecutableName(clientType);
-    return path.join(location, clientFolderName, executableName);
   }
 }

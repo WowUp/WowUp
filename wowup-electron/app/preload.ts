@@ -4,12 +4,9 @@
 // Must stay first: lets the externals below resolve when the bundle lives outside the install directory
 import "./preload-node-path";
 
-import { isAbsolute } from "path";
-
 import { ipcRenderer, IpcRendererEvent, shell, OpenExternalOptions } from "electron";
 import * as log from "electron-log/renderer";
 import * as platform from "./platform";
-import { AppImageAutoLaunch } from "./services/appimage-autostart";
 
 if (!process.isMainFrame) {
   throw new Error("Preload scripts should not be running in a subframe");
@@ -39,11 +36,8 @@ function getArg(argKey: string): string {
   throw new Error(`Arg not found: ${argKey}`);
 }
 
-const LOG_PATH = getArg("log-path");
-const USER_DATA_PATH = getArg("user-data-path");
 const BASE_BG_COLOR = getArg("base-bg-color");
 const INSTALL_ID = getArg("install-id");
-const appImagePath = process.env.APPIMAGE;
 
 function onRendererEvent(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void) {
   ipcRenderer.on(channel, listener);
@@ -77,10 +71,6 @@ function openExternal(url: string, options?: OpenExternalOptions): Promise<void>
   return shell.openExternal(url, options);
 }
 
-function openPath(path: string): Promise<string> {
-  return shell.openPath(path);
-}
-
 window.addEventListener("auxclick", (event) => {
   event.preventDefault();
 });
@@ -89,17 +79,9 @@ try {
   if (window.opener === null) {
     window.log = log;
     window.baseBgColor = BASE_BG_COLOR;
-    window.libs = {
-      handlebars: require("handlebars"),
-      autoLaunch:
-        platform.isLinux && appImagePath && isAbsolute(appImagePath)
-          ? AppImageAutoLaunch.bind(null, appImagePath)
-          : require("auto-launch"),
-    };
-    window.userDataPath = USER_DATA_PATH;
-    window.logPath = LOG_PATH;
     window.installId = INSTALL_ID;
     window.platform = process.platform;
+    window.isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR;
     window.wowup = {
       onRendererEvent,
       onceRendererEvent,
@@ -108,7 +90,6 @@ try {
       rendererOff,
       rendererOn,
       openExternal,
-      openPath,
     };
   } else {
     console.log("HAS OPENER");

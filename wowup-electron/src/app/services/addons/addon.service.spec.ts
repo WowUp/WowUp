@@ -16,9 +16,7 @@ import {
 import { AddonInstallState } from "../../models/wowup/addon-install-state";
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { AnalyticsService } from "../analytics/analytics.service";
-import { FileService } from "../files/file.service";
 import { AddonStorageService } from "../storage/addon-storage.service";
-import { TocService } from "../toc/toc.service";
 import { WarcraftInstallationService } from "../warcraft/warcraft-installation.service";
 import { WarcraftService } from "../warcraft/warcraft.service";
 import { WowUpService } from "../wowup/wowup.service";
@@ -36,8 +34,6 @@ import {
 } from "./addon.service";
 import { AddonProviderFactory } from "./addon.provider.factory";
 
-const ADDON_FOLDER_PATH = pathJoin("wow", "_retail_", "Interface", "AddOns");
-
 describe("AddonService", () => {
   let installation: WowInstallation;
   let provider: jasmine.SpyObj<AddonProvider>;
@@ -46,7 +42,6 @@ describe("AddonService", () => {
   let addonInstallService: jasmine.SpyObj<AddonInstallService>;
   let analyticsService: jasmine.SpyObj<AnalyticsService>;
   let warcraftService: jasmine.SpyObj<WarcraftService>;
-  let fileService: jasmine.SpyObj<FileService>;
   let warcraftInstallationService: jasmine.SpyObj<WarcraftInstallationService>;
   let addonProviderFactory: jasmine.SpyObj<AddonProviderFactory>;
   let wowUpService: jasmine.SpyObj<WowUpService>;
@@ -168,11 +163,8 @@ describe("AddonService", () => {
 
     analyticsService = jasmine.createSpyObj<AnalyticsService>("AnalyticsService", ["trackAction"]);
 
-    warcraftService = jasmine.createSpyObj<WarcraftService>("WarcraftService", ["getAddonFolderPath"]);
-    warcraftService.getAddonFolderPath.and.returnValue(ADDON_FOLDER_PATH);
-
-    fileService = jasmine.createSpyObj<FileService>("FileService", ["deleteIfExists"]);
-    fileService.deleteIfExists.and.resolveTo();
+    warcraftService = jasmine.createSpyObj<WarcraftService>("WarcraftService", ["getAddonTocs"]);
+    warcraftService.getAddonTocs.and.resolveTo([]);
 
     warcraftInstallationService = jasmine.createSpyObj<WarcraftInstallationService>(
       "WarcraftInstallationService",
@@ -230,8 +222,6 @@ describe("AddonService", () => {
       analyticsService,
       warcraftService,
       wowUpService,
-      fileService,
-      {} as TocService,
       warcraftInstallationService,
       addonProviderFactory,
       syncApi,

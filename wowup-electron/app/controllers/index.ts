@@ -3,6 +3,7 @@ import { app, BrowserWindow, net, powerMonitor } from "electron";
 import * as Store from "electron-store";
 import * as log from "electron-log/main";
 import * as fsp from "fs/promises";
+import * as Handlebars from "handlebars";
 import * as path from "path";
 
 import { AddonController } from "./addon.controller";
@@ -13,13 +14,27 @@ import { AddonSyncController } from "./scan/addon-sync.controller";
 import { AddonInstallService } from "../services/addons/addon-install.service";
 import { AddonInstaller } from "../services/addons/addon-installer";
 import { UserProviderState } from "../services/addon-providers/addon-provider-registry";
+import { prepareDownloadsFolder } from "../services/download/downloads-folder";
 import { downloadFile } from "../services/download/file-download";
 import { AddonRepository } from "../services/addons/addon-repository";
 import { AddonSyncService } from "../services/addons/addon-sync.service";
-import { copyPath, getLastModifiedFileDate, remove, unzipFile } from "../file.utils";
+import { WowUpDataAddonService } from "../services/addons/wowup-data-addon.service";
+import { WtfService } from "../services/wtf/wtf.service";
+import { WtfController } from "./wtf.controller";
+import { getAssetPath } from "../bundle-paths";
+import {
+  copyPath,
+  getDirTree,
+  getLastModifiedFileDate,
+  readFileInZip,
+  remove,
+  unzipFile,
+  zipFile,
+} from "../file.utils";
 import { AddonFolderService } from "../services/warcraft/addon-folder.service";
 import {
   ADDON_PROVIDERS_KEY,
+  BLIZZARD_AGENT_PATH_KEY,
   IPC_ADDON_SCAN_EVENT,
   IPC_ADDON_SYNC_EVENT,
   USE_SYMLINK_MODE_PREFERENCE_KEY,
@@ -27,14 +42,12 @@ import {
 import { WagoAdsController } from "./wago-ads.controller";
 import { IpcController } from "./ipc-controller";
 import { AppController } from "./app.controller";
-import { FileSystemController } from "./file-system.controller";
 import { MenuController } from "./menu.controller";
 import { PushController } from "./push.controller";
 import { WindowController } from "./window.controller";
 import { FileSystemService } from "../services/files/file-system.service";
 import { takePendingOpenUrls } from "../pending-open-urls";
 import { MetricsController } from "./metrics/metrics.controller";
-import { TocController } from "./toc/toc.controller";
 import { WarcraftController } from "./warcraft/warcraft.controller";
 import { WarcraftInstallationController } from "./warcraft/warcraft-installation.controller";
 import { TocService } from "../services/toc/toc.service";
@@ -45,11 +58,13 @@ import { getWebContentsLabels } from "../services/metrics/web-contents-labels";
 import { sampleWindow } from "../services/metrics/window-sample";
 import { AddonScanService } from "../services/scan/addon-scan.service";
 import { nodeHashAlgorithms } from "../services/scan/hash-algorithms";
+import { InstallationDiscoveryService } from "../services/warcraft/installation-discovery.service";
+import { InstalledAddonsService } from "../services/warcraft/installed-addons.service";
 import { WarcraftInstallationService } from "../services/warcraft/warcraft-installation.service";
 import { WarcraftPlatformWin } from "../services/warcraft/warcraft-platform.win";
 import { WarcraftPlatformMac } from "../services/warcraft/warcraft-platform.mac";
 import { WarcraftPlatformLinux } from "../services/warcraft/warcraft-platform.linux";
-import { WarcraftPlatform } from "../services/warcraft/warcraft-platform.service";
+import { decodeProducts, WarcraftPlatform } from "../services/warcraft/warcraft-platform.service";
 import { AppEnv } from "../env/environment";
 import * as platform from "../platform";
 import { getInstallId } from "../preferences";
@@ -84,6 +99,24 @@ function getPlatformImpl(): WarcraftPlatform {
   throw new Error("Unsupported platform");
 }
 
+/** Found once, then remembered in the preferences */
+async function getBlizzardAgentPath(warcraftPlatform: WarcraftPlatform, preferenceStore: Store): Promise<string> {
+  const stored = preferenceStore.get(BLIZZARD_AGENT_PATH_KEY) as string | undefined;
+  if (stored) {
+    return stored;
+  }
+
+  const agentPath = await warcraftPlatform.getBlizzardAgentPath();
+  if (agentPath) {
+    preferenceStore.set(BLIZZARD_AGENT_PATH_KEY, agentPath);
+  }
+
+  return agentPath;
+}
+
+/** The leftovers are from earlier runs, so a second window must not delete what this one is downloading */
+let downloadsPrepared = false;
+
 /**
  * Composition root for the main process.
  *
@@ -108,6 +141,23 @@ export function registerControllers(deps: ControllerDeps): void {
   const scanService = new AddonScanService({ hashes: nodeHashAlgorithms, log });
   const fileSystemService = new FileSystemService(log);
   const addonFolderService = new AddonFolderService(tocService, fileSystemService);
+
+  const warcraftPlatform = getPlatformImpl();
+  const discoveryService = new InstallationDiscoveryService({
+    installations: installationService,
+    getBlizzardAgentPath: () => getBlizzardAgentPath(warcraftPlatform, deps.preferenceStore),
+    getInstalledProducts: async (agentPath) =>
+      warcraftPlatform.resolveProducts(await decodeProducts(agentPath), agentPath),
+    getExecutableName: (clientType) => warcraftPlatform.getExecutableName(clientType),
+    newId: () => randomUUID(),
+    log,
+  });
+  const installedAddonsService = new InstalledAddonsService({
+    getInstallations: () => installationService.getAll(),
+    getAddonFolderPath: (installation) => addonFolderService.getAddonFolderPath(installation),
+    listAddons: (addonFolderPath) => addonFolderService.listAddons(addonFolderPath),
+    getAllTocs: (baseDir, folderNames, clientType) => tocService.getAllTocs(baseDir, folderNames, clientType),
+  });
 
   const syncService = new AddonSyncService({
     repository: addonRepository,
@@ -138,6 +188,10 @@ export function registerControllers(deps: ControllerDeps): void {
 
   // Where addon zips are downloaded to, and the only folder an install unzips from
   const downloadsFolderPath = path.join(app.getPath("userData"), "downloads");
+  if (!downloadsPrepared) {
+    downloadsPrepared = true;
+    prepareDownloadsFolder(downloadsFolderPath, log).catch((e) => log.error("[Downloads] cleanup failed", e));
+  }
   const removeFile = async (filePath: string) => {
     if (await pathExists(filePath)) {
       await remove(filePath);
@@ -176,6 +230,60 @@ export function registerControllers(deps: ControllerDeps): void {
     log,
   });
 
+  const dataAddonService = new WowUpDataAddonService({
+    getInstallations: () => installationService.getAll(),
+    getAddons: (installationId) => addonRepository.getAllForInstallation(installationId),
+    getAddonFolderPath: (installation) => addonFolderService.getAddonFolderPath(installation),
+    getAssetPath,
+    compileTemplate: (template) => {
+      const render = Handlebars.compile(template);
+      return (data) => render(data);
+    },
+    fs: {
+      pathExists,
+      createDirectory: async (dirPath) => {
+        await fsp.mkdir(dirPath, { recursive: true });
+      },
+      readFile: (filePath) => fsp.readFile(filePath, { encoding: "utf-8" }),
+      writeFile: (filePath, contents) => fsp.writeFile(filePath, contents, { encoding: "utf-8" }),
+      copy: (sourcePath, destinationPath) => copyPath(sourcePath, destinationPath),
+    },
+    now: () => new Date(),
+    log,
+  });
+  // Fire and forget: the data addon never holds up or fails what changed the addons
+  const updateDataAddon = (installationIds?: string[]) => {
+    const update = installationIds
+      ? dataAddonService.updateForInstallations(installationIds)
+      : dataAddonService.updateAll();
+    update.catch((e) => log.error("[WowUpDataAddon] update failed", e));
+  };
+
+  const wtfService = new WtfService({
+    getInstallations: () => installationService.getAll(),
+    backupRoot: path.join(app.getPath("userData"), "wtf_backups"),
+    fs: {
+      pathExists,
+      createDirectory: async (dirPath) => {
+        await fsp.mkdir(dirPath, { recursive: true });
+      },
+      listDirectories: (dirPath) => fileSystemService.listDirectories(dirPath),
+      listFiles: (dirPath, filter) => fileSystemService.listFiles(dirPath, filter),
+      statFiles: (filePaths) => fileSystemService.statFiles(filePaths),
+      getDirectoryTree: (dirPath, includeHash) => getDirTree(dirPath, { includeHash }),
+      writeFile: (filePath, contents) => fsp.writeFile(filePath, contents, { encoding: "utf-8" }),
+      rename: (srcPath, destPath) => fsp.rename(srcPath, destPath),
+      remove: (filePath) => remove(filePath),
+      zip: async (srcPath, zipPath) => {
+        await zipFile(srcPath, zipPath);
+      },
+      unzip: (zipPath, outputFolder) => unzipFile(zipPath, outputFolder),
+      readFileInZip: (zipPath, filePath) => readFileInZip(zipPath, filePath),
+    },
+    now: () => Date.now(),
+    log,
+  });
+
   // The overwolf flavor renders its ad through the overwolf sdk.
   const adView = AppEnv.buildFlavor === "wago" ? new WagoAdViewService(deps.window) : undefined;
 
@@ -209,18 +317,21 @@ export function registerControllers(deps: ControllerDeps): void {
   const controllers: IpcController[] = [
     new AddonController(addonRepository),
     providerController,
-    new AddonInstallController(installer, installService),
-    new WarcraftController(getPlatformImpl(), deps.preferenceStore, addonFolderService),
-    new WarcraftInstallationController(installationService),
-    new TocController(tocService),
-    new AddonSyncController(syncService, () => metricsService.logRendererMemory("renderers after scan")),
+    new AddonInstallController(installer, installService, (installationIds) => updateDataAddon(installationIds)),
+    new WarcraftController(warcraftPlatform, installedAddonsService, pathExists),
+    new WarcraftInstallationController(installationService, discoveryService),
+    new WtfController(wtfService),
+    new AddonSyncController(
+      syncService,
+      () => metricsService.logRendererMemory("renderers after scan"),
+      () => updateDataAddon(),
+    ),
     // Registered on every flavor on purpose: a resource report is only actionable if the ow numbers
     // can be held against the wago ones.
     new MetricsController(metricsService),
     new AppController(takePendingOpenUrls, log),
     new WindowController(deps.window, deps.preferenceStore),
     new MenuController(deps.window),
-    new FileSystemController(fileSystemService, log),
     new PushController(),
   ];
 

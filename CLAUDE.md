@@ -21,7 +21,7 @@ WowUp is a World of Warcraft addon manager.
 
 ## UI Decoupling Plan
 
-Moving business logic from the renderer into main-process Controllers so a future UI swap only replaces the thin API services; shared request/response types go in `src/common/models/`, pure rules both sides use in `src/common/addons/`. Phases 1–6 (Warcraft detection, installation CRUD, TOC parsing, scan/sync, install/remove, the addon providers, retiring `ipc-events.ts`) are done. Phase 7 (sync orchestration into main) is done; the renderer's direct Node imports are not yet planned. `wowup-electron/UI_DECOUPLING_PLAN.md` is the source of truth — update its checkboxes as phases complete.
+Moving business logic from the renderer into main-process Controllers so a future UI swap only replaces the thin API services; shared request/response types go in `src/common/models/`, pure rules both sides use in `src/common/addons/`. Phases 1–6 (Warcraft detection, installation CRUD, TOC parsing, scan/sync, install/remove, the addon providers, retiring `ipc-events.ts`) are done. Phase 7 (sync orchestration into main) is done. Phase 8 (renderer off Node: `contextIsolation` on, a `contextBridge` preload) is in progress: `src/` may not import Node or value-import Electron (lint enforces it); the UI passes ids and names, main owns every path. `wowup-electron/UI_DECOUPLING_PLAN.md` is the source of truth — update its checkboxes as phases complete.
 
 ## Shell + Bundle
 

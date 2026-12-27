@@ -1,5 +1,5 @@
 import { Injectable } from "@angular/core";
-import { IpcRendererEvent } from "electron";
+import type { IpcRendererEvent } from "electron";
 
 import { IPC_ADDON_INSTALL, IPC_ADDON_INSTALL_PROGRESS, IPC_ADDON_REMOVE } from "../../../common/constants";
 import {

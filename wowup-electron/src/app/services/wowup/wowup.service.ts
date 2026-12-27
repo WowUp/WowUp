@@ -1,5 +1,4 @@
 import * as _ from "lodash";
-import { join } from "path";
 import { Subject } from "rxjs";
 
 import { Injectable } from "@angular/core";
@@ -23,6 +22,7 @@ import {
   IPC_APP_INSTALL_UPDATE,
   IPC_BUNDLE_UPDATE_RESTART,
   IPC_GET_APP_VERSION,
+  IPC_SHOW_APP_FOLDER,
   IPC_UPDATE_APP_BADGE,
   KEEP_ADDON_DETAIL_TAB_PREFERENCE_KEY,
   MY_ADDONS_HIDDEN_COLUMNS_KEY,
@@ -35,13 +35,13 @@ import {
   USE_SYMLINK_MODE_PREFERENCE_KEY,
   WOWUP_RELEASE_CHANNEL_PREFERENCE_KEY,
 } from "../../../common/constants";
+import { AppFolder } from "../../../common/models/app-folder";
 import { AddonProviderState } from "../../models/wowup/addon-provider-state";
 import { ColumnState } from "../../models/wowup/column-state";
 import { PreferenceChange } from "../../models/wowup/preference-change";
 import { SortOrder } from "../../models/wowup/sort-order";
 import { getEnumName, getEnumList } from "wowup-lib-core";
 import { ElectronService } from "../electron/electron.service";
-import { FileService } from "../files/file.service";
 import { PreferenceStorageService } from "../storage/preference-storage.service";
 import { WowUpReleaseChannelType } from "../../../common/wowup/wowup-release-channel-type";
 import { AddonChannelType, AddonProviderType, WowClientType } from "wowup-lib-core";
@@ -54,27 +54,14 @@ export class WowUpService {
 
   private _availableVersion = "";
 
-  public readonly updaterName = "WowUpUpdater.exe";
-  public readonly applicationFolderPath: string = window.userDataPath ?? "";
-  public readonly applicationLogsFolderPath: string = window.logPath ?? "";
-  public readonly applicationDownloadsFolderPath: string = join(this.applicationFolderPath, "downloads");
-  public readonly applicationUpdaterPath: string = join(this.applicationFolderPath, this.updaterName);
-  public readonly wtfBackupFolder: string = join(this.applicationFolderPath, "wtf_backups");
-
   public readonly preferenceChange$ = this._preferenceChangeSrc.asObservable();
 
   public constructor(
     private _preferenceStorageService: PreferenceStorageService,
     private _electronService: ElectronService,
-    private _fileService: FileService,
     private _translateService: TranslateService,
   ) {
     this.setDefaultClientPreferences().catch(console.error);
-
-    this.createDownloadDirectory()
-      .then(() => this.cleanupDownloads())
-      // .then(() => console.debug("createDownloadDirectory complete"))
-      .catch((e) => console.error("Failed to create download directory", e));
 
     this.setAutoStartup()
       .then(() => console.log("loginItemSettings", this._electronService.getLoginItemSettings()))
@@ -337,11 +324,11 @@ export class WowUpService {
   }
 
   public async showLogsFolder(): Promise<void> {
-    await this._fileService.showDirectory(this.applicationLogsFolderPath);
+    await this.showAppFolder("logs");
   }
 
   public async showConfigFolder(): Promise<void> {
-    await this._fileService.showDirectory(this.applicationFolderPath);
+    await this.showAppFolder("config");
   }
 
   public checkForAppUpdate(): void {
@@ -411,48 +398,21 @@ export class WowUpService {
     return isBetaBuild ? WowUpReleaseChannelType.Beta : WowUpReleaseChannelType.Stable;
   }
 
-  /**
-   * Clean up lost downloads in the download folder
-   */
-  private async cleanupDownloads() {
-    const downloadFiles = await this._fileService.listEntries(this.applicationDownloadsFolderPath, "*");
-
-    for (const entry of downloadFiles) {
-      const path = join(this.applicationDownloadsFolderPath, entry.name);
-      try {
-        await this._fileService.remove(path);
-      } catch (e) {
-        console.error("Failed to delete download entry", path);
-        console.error(e);
-      }
-    }
-  }
-
-  private async createDownloadDirectory() {
-    await this._fileService.createDirectory(this.applicationDownloadsFolderPath);
+  private showAppFolder(folder: AppFolder): Promise<void> {
+    return this._electronService.invoke(IPC_SHOW_APP_FOLDER, folder);
   }
 
   private async setAutoStartup(): Promise<void> {
     const startMinimized = await this.getStartMinimized();
     const startWithSystem = await this.getStartWithSystem();
 
-    if (this._electronService.isLinux) {
-      const autoLauncher = new window.libs.autoLaunch({
-        name: "WowUp",
-        isHidden: startMinimized,
-      });
-
-      if (startWithSystem) {
-        await autoLauncher.enable();
-      } else {
-        await autoLauncher.disable();
-      }
-    } else {
-      await this._electronService.setLoginItemSettings({
-        openAtLogin: startWithSystem,
-        openAsHidden: this._electronService.isMac ? startMinimized : false,
-        args: this._electronService.isWin ? (startMinimized ? ["--hidden"] : []) : [],
-      });
-    }
+    // Windows starts hidden through the --hidden arg; macOS through openAsHidden, and on Linux main
+    // turns openAsHidden into a hidden autostart entry
+    const startHidden = this._electronService.isMac || this._electronService.isLinux ? startMinimized : false;
+    await this._electronService.setLoginItemSettings({
+      openAtLogin: startWithSystem,
+      openAsHidden: startHidden,
+      args: this._electronService.isWin ? (startMinimized ? ["--hidden"] : []) : [],
+    });
   }
 }

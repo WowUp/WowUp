@@ -1,5 +1,5 @@
 import { Injectable } from "@angular/core";
-import { IpcRendererEvent } from "electron";
+import type { IpcRendererEvent } from "electron";
 import { Addon } from "wowup-lib-core";
 
 import {

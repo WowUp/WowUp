@@ -1,6 +1,5 @@
 import * as _ from "lodash";
 
-import * as path from "path";
 import { BehaviorSubject, firstValueFrom, forkJoin, from, Observable, of, Subject } from "rxjs";
 import { catchError, distinctUntilChanged, filter, first, map, switchMap, tap } from "rxjs/operators";
 import { v4 as uuidv4 } from "uuid";
@@ -31,9 +30,7 @@ import * as SearchResults from "../../utils/search-result.utils";
 
 import { AnalyticsService } from "../analytics/analytics.service";
 
-import { FileService } from "../files/file.service";
 import { AddonStorageService } from "../storage/addon-storage.service";
-import { TocService } from "../toc/toc.service";
 import { WarcraftInstallationService } from "../warcraft/warcraft-installation.service";
 import { WarcraftService } from "../warcraft/warcraft.service";
 import { WowUpService } from "../wowup/wowup.service";
@@ -98,8 +95,6 @@ export interface AddonActionEvent {
   addon?: Addon;
 }
 
-const IGNORED_FOLDER_NAMES = ["__MACOSX"];
-
 @Injectable({
   providedIn: "root",
 })
@@ -146,9 +141,6 @@ export class AddonService {
     private _analyticsService: AnalyticsService,
     private _warcraftService: WarcraftService,
     private _wowUpService: WowUpService,
-
-    private _fileService: FileService,
-    private _tocService: TocService,
     private _warcraftInstallationService: WarcraftInstallationService,
     private _addonProviderService: AddonProviderFactory,
     private _addonSyncApiService: AddonSyncApiService,
@@ -874,26 +866,6 @@ export class AddonService {
     console.log(JSON.stringify(clientMap));
   }
 
-  private async installUnzippedDirectory(unzippedDirectory: string, installation: WowInstallation) {
-    const addonFolderPath = this._warcraftService.getAddonFolderPath(installation);
-    const unzippedFolders = await this._fileService.listDirectories(unzippedDirectory);
-    for (const unzippedFolder of unzippedFolders) {
-      if (IGNORED_FOLDER_NAMES.includes(unzippedFolder)) {
-        continue;
-      }
-      const unzippedFilePath = path.join(unzippedDirectory, unzippedFolder);
-      const unzipLocation = path.join(addonFolderPath, unzippedFolder);
-
-      try {
-        // Copy contents from unzipped new directory to existing addon folder location
-        await this._fileService.copy(unzippedFilePath, unzipLocation);
-      } catch (err) {
-        console.error(`Failed to copy addon directory ${unzipLocation}`);
-        throw err;
-      }
-    }
-  }
-
   public getAddonById(addonId: string): Promise<Addon> {
     return this._addonStorage.get(addonId);
   }
@@ -938,18 +910,8 @@ export class AddonService {
     );
   }
 
-  public getInstallBasePath(addon: Addon): string {
-    const installation = this.getWowInstallation(addon);
-    return this._warcraftService.getAddonFolderPath(installation);
-  }
-
-  public getFullInstallPath(addon: Addon): string {
-    const installation = this._warcraftInstallationService.getWowInstallation(addon.installationId);
-    if (!installation) {
-      throw new Error(`installation not found: ${addon.installationId ?? ""}`);
-    }
-    const addonFolderPath = this._warcraftService.getAddonFolderPath(installation);
-    return path.join(addonFolderPath, _.first(addon.installedFolderList) ?? "");
+  public async showInstalledFolder(addon: Addon, folderName: string): Promise<void> {
+    await this._warcraftService.showAddonFolder(addon.installationId ?? "", folderName);
   }
 
   public async removeAddon(
@@ -1369,8 +1331,10 @@ export class AddonService {
     }
 
     try {
-      const tocPaths = await this.getTocPaths(addon);
-      const tocFiles = await Promise.all(tocPaths.map((tocPath) => this._tocService.parse(tocPath)));
+      const tocFiles = await this._warcraftService.getAddonTocs(
+        addon.installationId ?? "",
+        addon.installedFolderList ?? [],
+      );
       const orderedTocFiles = _.orderBy(tocFiles, ["wowInterfaceId", "loadOnDemand"], ["desc", "asc"]);
       const primaryToc = _.first(orderedTocFiles);
       if (!primaryToc) {
@@ -1382,28 +1346,6 @@ export class AddonService {
     } catch (e) {
       console.error(e);
     }
-  }
-
-  public async getTocPaths(addon: Addon): Promise<string[]> {
-    if (!addon.installationId) {
-      return [];
-    }
-
-    const installation = this._warcraftInstallationService.getWowInstallation(addon.installationId);
-    if (!installation) {
-      return [];
-    }
-
-    const addonFolderPath = this._warcraftService.getAddonFolderPath(installation);
-
-    const addonTocs = await this._tocService.getAllTocs(
-      addonFolderPath,
-      addon.installedFolderList,
-      installation.clientType,
-    );
-
-    const tocPaths = addonTocs.map((toc) => toc.filePath);
-    return tocPaths;
   }
 
   private createAddon(

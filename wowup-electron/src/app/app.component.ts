@@ -66,7 +66,6 @@ import { SessionService } from "./services/session/session.service";
 import { SnackbarService } from "./services/snackbar/snackbar.service";
 import { PreferenceStorageService } from "./services/storage/preference-storage.service";
 import { WarcraftInstallationService } from "./services/warcraft/warcraft-installation.service";
-import { WowUpAddonService } from "./services/wowup/wowup-addon.service";
 import { WowUpProtocolService } from "./services/wowup/wowup-protocol.service";
 import { WowUpService } from "./services/wowup/wowup.service";
 import { ZoomService } from "./services/zoom/zoom.service";
@@ -136,7 +135,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     private _snackbarService: SnackbarService,
     private _translateService: TranslateService,
     private _warcraftInstallationService: WarcraftInstallationService,
-    private _wowupAddonService: WowUpAddonService,
     private _zoomService: ZoomService,
     private _wowUpProtocolService: WowUpProtocolService,
     private _linkService: LinkService,
@@ -479,8 +477,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
       console.log("onAutoUpdateInterval");
       await this._addonService.syncAllClients();
       const { updated: updatedAddons, skipped: skippedAddons } = await this._addonService.processAutoUpdates();
-
-      await this._wowupAddonService.updateForAllClientTypes();
 
       await this.updateBadgeCount();
 

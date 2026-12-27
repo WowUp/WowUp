@@ -6,7 +6,8 @@ import { Component, Input, OnDestroy, OnInit } from "@angular/core";
 
 import { ElectronService } from "../../../services";
 import { WarcraftService } from "../../../services/warcraft/warcraft.service";
-import { WtfNode, WtfService } from "../../../services/wtf/wtf.service";
+import { WtfNode } from "../../../../common/models/wtf";
+import { WtfApiService } from "../../../services/api/wtf-api.service";
 import { removeExtension } from "../../../utils/string.utils";
 import { WarcraftInstallationService } from "../../../services/warcraft/warcraft-installation.service";
 import { formatSize } from "../../../utils/number.utils";
@@ -110,14 +111,14 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
 
   public treeControl = new FlatTreeControl<FlatTreeNode>(
     (node) => node.level,
-    (node) => node.expandable
+    (node) => node.expandable,
   );
 
   public treeFlattener = new MatTreeFlattener(
     this._treeTransformer,
     (node) => node.level,
     (node) => node.expandable,
-    (node) => node.children
+    (node) => node.children,
   );
 
   public treeDataSource = new MatTreeFlatDataSource(this.treeControl, this.treeFlattener);
@@ -126,7 +127,7 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
     public electronService: ElectronService,
     private _warcraftService: WarcraftService,
     private _warcraftInstallationService: WarcraftInstallationService,
-    private _wtfService: WtfService
+    private _wtfApiService: WtfApiService,
   ) {}
 
   public ngOnInit(): void {}
@@ -140,7 +141,7 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
   public onClientChange(): void {
     const installation = this.installations.find((inst) => inst.id === this.selectedInstallationId);
 
-    this.wtfPath = this._wtfService.getWtfPath(installation);
+    this.loadWtfPath(installation);
 
     // from(this.loadAccounts(installation))
     //   .pipe(first())
@@ -153,6 +154,17 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
 
   public onClickRefresh(): void {
     this.onClientChange();
+  }
+
+  private loadWtfPath(installation: WowInstallation | undefined): void {
+    this.wtfPath = "";
+    if (!installation) {
+      return;
+    }
+    this._wtfApiService
+      .getLocations(installation.id)
+      .then((locations) => (this.wtfPath = locations.wtfPath))
+      .catch((e) => console.error(e));
   }
 
   public hasChild = (_: number, node: FlatTreeNode) => node.expandable;
@@ -169,14 +181,14 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
           const installation = this.installations[0];
           this.selectedInstallationId = installation?.id ?? "";
 
-          this.wtfPath = this._wtfService.getWtfPath(installation);
+          this.loadWtfPath(installation);
 
           return from(this.loadWtfStructure(installation));
         }),
         catchError((e) => {
           console.error(e);
           return of(undefined);
-        })
+        }),
       )
       .subscribe();
 
@@ -193,8 +205,8 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
     this.treeDataSource.data = [];
 
     try {
-      const addonFolders = await this._warcraftService.listAddons(installation);
-      const wtfTree = await this._wtfService.getWtfContents(installation);
+      const addonFolders = await this._warcraftService.listAddons(installation.id);
+      const wtfTree = await this._wtfApiService.getContents(installation.id);
 
       this.treeDataSource.data = this.createTreeNodes(wtfTree.children, addonFolders);
       console.log("treeNodes", this.treeDataSource.data);
@@ -264,8 +276,8 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
         return [];
       }
 
-      const accounts = await this._wtfService.getAccounts(installation);
-      const addonFolders = await this._warcraftService.listAddons(installation);
+      const accounts = await this._wtfApiService.getAccounts(installation.id);
+      const addonFolders = await this._warcraftService.listAddons(installation.id);
 
       const accountMap: AccountItem[] = [];
       for (const account of accounts) {
@@ -296,9 +308,9 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
   private async getAccountGlobalVars(
     installation: WowInstallation,
     account: string,
-    addonFolders: AddonFolder[]
+    addonFolders: AddonFolder[],
   ): Promise<SavedVariable[]> {
-    const globalVariables = await this._wtfService.getGlobalVariables(installation, account);
+    const globalVariables = await this._wtfApiService.getGlobalVariables(installation.id, account);
     const gVars: SavedVariable[] = globalVariables.map((gv) => {
       return {
         hasAddon: addonFolders.some((af) => af.name === removeExtension(gv.name)),
@@ -313,9 +325,9 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
   private async getServers(
     installation: WowInstallation,
     account: string,
-    addonFolders: AddonFolder[]
+    addonFolders: AddonFolder[],
   ): Promise<Server[]> {
-    const serverNames = await this._wtfService.getServers(installation, account);
+    const serverNames = await this._wtfApiService.getServers(installation.id, account);
     const servers: Server[] = serverNames.map((server) => {
       return {
         name: server,
@@ -326,7 +338,7 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
     });
 
     for (const server of servers) {
-      const charNames = await this._wtfService.getCharacters(installation, account, server.name);
+      const charNames = await this._wtfApiService.getCharacters(installation.id, account, server.name);
       const chars: Character[] = [];
       for (const charName of charNames) {
         const variables = await this.getCharacterSavedVariables(
@@ -334,7 +346,7 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
           account,
           server.name,
           charName,
-          addonFolders
+          addonFolders,
         );
         const totalSize = _.sumBy(variables, (svar) => svar.size);
 
@@ -359,9 +371,9 @@ export class WtfExplorerComponent implements OnInit, OnDestroy {
     account: string,
     server: string,
     character: string,
-    addonFolders: AddonFolder[]
+    addonFolders: AddonFolder[],
   ): Promise<SavedVariable[]> {
-    const savedVars = await this._wtfService.getCharacterVariables(installation, account, server, character);
+    const savedVars = await this._wtfApiService.getCharacterVariables(installation.id, account, server, character);
 
     const vars: SavedVariable[] = savedVars.map((gv) => {
       return {

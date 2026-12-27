@@ -239,9 +239,7 @@ Done in three steps, each shippable on its own.
 - Still registered outside a controller: the store channels (`app/stores.ts`), the updater
   (`app/app-updater.ts`), the wago token listener (`app/wago-handler.ts`) and the wago cmp
   close event.
-- Not in any phase yet: the renderer still imports Node (`fs`, `path`, …) directly because
-  `nodeIntegration` is on. That has to move before the UI can be swapped (likely Phase 8,
-  after sync).
+- The renderer's remaining Node use (`path`, `process`, preload globals) is Phase 8.
 
 ## Phase 7 — Sync Orchestration ✅ done (Step 3 follow-ups optional)
 
@@ -337,3 +335,126 @@ Step 2 ✅
 Done when: a sync is one `IPC_ADDON_SYNC_ALL` call, the renderer holds no provider loop, and the
 sync-error toasts, busy spinner and update badge behave as before (check manually: refresh with a
 provider offline, an ignored addon, and the timer firing during a manual refresh).
+
+## Phase 8 — Renderer Off Node (`contextIsolation` on) 🟡 Step 1 done
+
+Goal: the renderer runs with `nodeIntegration: false` / `contextIsolation: true`, and everything it
+needs from Electron or Node comes through one typed object the preload exposes with
+`contextBridge`. After this the UI is an ordinary web page that talks to main over a bridge, which
+is the precondition for swapping it.
+
+Audit (renderer code under `src/`, specs excluded):
+
+- Already bridged: every ipc call and listener goes through `window.wowup` (`app/preload.ts`):
+  `rendererInvoke`, `rendererSend`, `rendererOn` / `onceRendererEvent` / `rendererOff`,
+  `openExternal`, `openPath`. `ElectronService` and the `src/app/services/api/` wrappers sit on top.
+- `path` (Node) in 9 files:
+  - `wtf.service.ts`: about 20 joins and basenames for the WTF explorer and backups.
+  - `wowup-addon.service.ts`: writes the `wowup_data_addon` files.
+  - `wowup.service.ts`: the downloads, updater and `wtf_backups` folders, built from
+    `window.userDataPath`.
+  - `warcraft.service.ts`: `getAddonFolderPath`, which main already has in `AddonFolderService`.
+  - `warcraft-installation.service.ts`: the executable path.
+  - `addon.service.ts`: `installUnzippedDirectory` and `getFullInstallPath`.
+  - `my-addons.component.ts`: `onShowFolder`.
+  - `wow-client-options.component.ts`: `dirname` for "show in folder".
+  - `src/common/warcraft/index.ts`: `normalizeInstallationPath`. This file is shared with main.
+- `crypto`: only `getSha1Hash` in `string.utils.ts`, which nothing calls.
+- `process` (Node global) in `ElectronService`: `isWin`, `isMac`, `isLinux`, `platform`, `isArm64`,
+  `isPortable` (`PORTABLE_EXECUTABLE_DIR`), and `isElectron` (`window.process.type`).
+- Preload globals that cannot cross `contextBridge` as they are:
+  - `window.libs.handlebars`: compiles the data-addon templates in `wowup-addon.service.ts`.
+  - `window.libs.autoLaunch`: a class the renderer `new`s for Linux start-with-system in
+    `wowup.service.ts`.
+  - `window.log`: the `electron-log/renderer` object, used by `src/main.ts`.
+- Listener removal breaks under `contextBridge`. `rendererOff(channel, listener)` relies on the
+  function the renderer passed being the one `ipcRenderer.on` got. Across the bridge each call
+  gets a new proxy, so `off` silently removes nothing. Users: `app.component.ts` (zoom menu),
+  `webview.component.ts`, both API services, and `ElectronService.off`. Listeners also receive
+  the `IpcRendererEvent`. They should not, because its `sender` does not belong in the page.
+- `electron` imports in `src/` are type-only (`IpcRendererEvent`, `OpenDialogOptions`, …) and are
+  erased at build time. `minimist` and `protobufjs` are plain JS and fine in a web page.
+- Build and tests: `angular.webpack.js` sets `target = "electron-renderer"`, so a Node import
+  builds today. Karma runs the specs in Electron (`AngularElectron` launcher). Specs mock
+  `window.wowup` in `tests/test-helpers.ts`.
+
+Out of scope: `webSecurity: false`, `sandbox` and a channel allowlist in the preload are left for
+later.
+
+### Step 1 — no Node and no paths in renderer code (the switches stay as they are)
+
+Step 1 ✅ (`nodeIntegration` is still on; nothing in `src/` needs it now)
+
+Rule: the UI deals in ids and names. A path is something it may show or hand back untouched (a picked
+`Wow.exe`, a notification icon); joining, splitting, comparing and opening paths is main's job. A first
+version gave the renderer its own path helper instead (`src/common/paths.ts`); that is gone.
+
+- [x] WTF explorer and backups: `WtfService` (`app/services/wtf/`) behind `WtfController`, addressed by
+      installation id and backup file name; backup progress goes out on `IPC_WTF_BACKUP_PROGRESS`. The
+      components call `WtfApiService`.
+- [x] `wowup_data_addon`: `WowUpDataAddonService` (`app/services/addons/`) writes it by itself after a
+      sync, an install or a removal. The renderer has no part in it; `WowUpAddonService` is gone.
+- [x] Installation discovery: `InstallationDiscoveryService` (`app/services/warcraft/`) reads Battle.net's
+      product.db, adds missing clients and records game versions. The renderer asks for an import or a
+      refresh and puts translated names on the answer.
+- [x] AddOns folders: `InstalledAddonsService` lists addons and their tocs by installation id (the
+      explorer, `backfillAddon`) and opens an addon's folder, bare folder names only.
+- [x] Opening folders: `IPC_SHOW_APP_FOLDER` takes `"logs"` or `"config"`, and
+      `IPC_WARCRAFT_INSTALLATIONS_SHOW_FOLDER` an installation id.
+- [x] The downloads folder is created and emptied by main, once per app start
+      (`app/services/download/downloads-folder.ts`). The renderer did it on every page load.
+- [x] Linux start-with-system moved into main's `set-login-item-settings` handler
+      (`app/services/login-item.ts`). The renderer sends the same settings on every platform.
+- [x] Removed: the generic fs channels and `FileSystemController`, `show-directory`,
+      `show-item-in-folder`, the toc channels, `window.libs`, `window.userDataPath`, `window.logPath`,
+      `window.wowup.openPath`. `FileService` only resolves notification icons.
+- [x] `ElectronService`: platform from `window.platform`, portable from the new `window.isPortable`,
+      `isElectron` checks for `window.wowup`.
+- [x] Guard in `.eslintrc.js`: `@typescript-eslint/no-restricted-imports` over `src/**` (specs and
+      `src/app/tests` excepted) for Node built-ins and `node:*`; `electron` allows only `import type`.
+- [x] Checked in the wago dev build on a throwaway profile and a fake client: import with game version,
+      addon and toc lookups, backfill, data addon after a refresh, backup, restore and delete, opening the
+      logs and an addon folder, downloads cleanup. Not checked live: Linux autostart, macOS, the
+      Overwolf flavor.
+
+### Step 2 — a bridge that survives `contextIsolation`
+
+- [ ] Preload listeners return an unsubscribe and drop the event: `on(channel, listener)` wraps it
+      as `(_e, ...args) => listener(...args)` and returns `() => ipcRenderer.off(channel, wrapped)`.
+      `once` works the same way. Remove `rendererOff`.
+- [ ] Move `ElectronService.on` / `off` and every caller to the returned unsubscribe:
+      `app.component.ts`, `webview.component.ts`, `zoom.service.ts`, `addon-install-api.service.ts`,
+      `addon-sync-api.service.ts`, and the `onRendererEvent` users. Listener signatures lose the
+      leading event argument.
+- [ ] Expose everything with `contextBridge.exposeInMainWorld`: `wowup` (ipc, shell) and the
+      environment values (platform, portable, install id, background color).
+      Expose `log` as plain `info` / `warn` / `error` / `debug` functions instead of the
+      electron-log object. Keep the `window.opener === null` guard.
+- [ ] `src/common/wowup.d.ts` types the bridge without importing `electron`. Delete the stale
+      `MainChannels` / `RendererChannels` unions (the code uses the constants), or make them
+      accurate.
+- [ ] Check whether `win-ca` in the preload is still needed. Since Phase 5b all HTTP runs in main,
+      so it probably belongs there or nowhere.
+- [ ] Update `tests/test-helpers.ts` to the new bridge shape.
+
+### Step 3 — flip the switches
+
+- [ ] `app/main.ts`: `nodeIntegration: false`, `contextIsolation: true` for the main window.
+      Webviews already get `contextIsolation: true`.
+- [ ] `angular.webpack.js`: `target = "web"`, so a Node import fails the build instead of
+      shipping.
+- [ ] Specs: make sure nothing relies on Node in the Karma Electron window. Moving the launcher to
+      Chrome headless is optional.
+- [ ] Manual check in both flavors (wago and Overwolf):
+  - startup, scan, sync, install and remove, with progress
+  - WTF explorer and a backup/restore
+  - "show in folder" and "open path"
+  - start with system and start minimized, including on Linux if possible
+  - zoom menu and shortcuts, deep links and `wowup://` protocol installs
+  - app and bundle update prompts, the wago ads view and CMP
+  - the data addon file being written
+  - logs from the renderer landing in `main.log`
+
+Done when: the main window runs with `nodeIntegration: false` / `contextIsolation: true`, the
+renderer builds as `target: "web"`, lint blocks Node imports in `src/app`, and the manual check
+passes in both flavors.

@@ -1,7 +1,13 @@
 // If you import a module but never use any of the imported values other than as TypeScript types,
 // the resulting javascript file will look as if you never imported the module at all.
-import { IpcRendererEvent, OpenDialogOptions, OpenDialogReturnValue, OpenExternalOptions, Settings } from "electron";
-import { LoginItemSettings } from "electron/main";
+import type {
+  IpcRendererEvent,
+  OpenDialogOptions,
+  OpenDialogReturnValue,
+  OpenExternalOptions,
+  Settings,
+} from "electron";
+import type { LoginItemSettings } from "electron/main";
 import { find } from "lodash";
 import minimist from "minimist";
 import { BehaviorSubject, ReplaySubject, Subject } from "rxjs";
@@ -76,18 +82,17 @@ export class ElectronService {
   public readonly bundleUpdate$ = this._bundleUpdateSrc.asObservable();
   public readonly windowResumed$ = this._windowResumedSrc.asObservable();
   public readonly windowFocused$ = this._windowFocusedSrc.asObservable();
-  public readonly isWin = process.platform === "win32";
-  public readonly isMac = process.platform === "darwin";
-  public readonly isLinux = process.platform === "linux";
-  public readonly isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR;
-  public readonly isArm64 = process.arch === "arm64";
+  public readonly isWin = window.platform === "win32";
+  public readonly isMac = window.platform === "darwin";
+  public readonly isLinux = window.platform === "linux";
+  public readonly isPortable = window.isPortable === true;
 
   public get isElectron(): boolean {
-    return !!(window && window.process && window.process.type);
+    return !!window.wowup;
   }
 
   public get platform(): string {
-    return process.platform;
+    return window.platform;
   }
 
   public constructor() {
@@ -96,7 +101,7 @@ export class ElectronService {
       return;
     }
 
-    console.log("Platform", process.platform, this.isLinux);
+    console.log("Platform", this.platform, this.isLinux);
 
     window.addEventListener("online", this.onWindowOnline);
     window.addEventListener("offline", this.onWindowOffline);
@@ -313,10 +318,6 @@ export class ElectronService {
     return await this.invoke(IPC_SHOW_OPEN_DIALOG, options);
   }
 
-  public async showItemInFolder(path: string): Promise<void> {
-    return await this.invoke("show-item-in-folder", path);
-  }
-
   public async getUserDefaultSystemPreference<T = any>(
     key: string,
     type: "string" | "boolean" | "integer" | "float" | "double" | "url" | "array" | "dictionary",
@@ -381,9 +382,5 @@ export class ElectronService {
 
   public openExternal(url: string, options?: OpenExternalOptions): Promise<void> {
     return window.wowup.openExternal(url, options);
-  }
-
-  public openPath(path: string): Promise<string> {
-    return window.wowup.openPath(path);
   }
 }

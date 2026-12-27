@@ -19,7 +19,7 @@ import { WowInstallation } from "wowup-lib-core";
 })
 export class OptionsWowSectionComponent implements OnInit {
   public wowClientTypes: WowClientType[] = getEnumList(WowClientType).filter(
-    (clientType) => clientType !== WowClientType.None
+    (clientType) => clientType !== WowClientType.None,
   ) as WowClientType[];
 
   public wowInstallations$: Observable<WowInstallation[]>;
@@ -28,7 +28,7 @@ export class OptionsWowSectionComponent implements OnInit {
     private _dialog: MatDialog,
     private _warcraftService: WarcraftService,
     private _warcraftInstallationService: WarcraftInstallationService,
-    private _translateService: TranslateService
+    private _translateService: TranslateService,
   ) {
     this.wowInstallations$ = _warcraftInstallationService.wowInstallations$;
   }
@@ -36,9 +36,7 @@ export class OptionsWowSectionComponent implements OnInit {
   public ngOnInit(): void {}
 
   public onReScan = (): void => {
-    this._warcraftInstallationService
-      .importWowInstallations(this._warcraftInstallationService.blizzardAgentPath)
-      .catch((e) => console.error(e));
+    this._warcraftInstallationService.importWowInstallations().catch((e) => console.error(e));
   };
 
   public onAddNew(): void {
@@ -47,7 +45,7 @@ export class OptionsWowSectionComponent implements OnInit {
         catchError((error) => {
           console.error(error);
           return of(undefined);
-        })
+        }),
       )
       .subscribe();
   }
@@ -80,7 +78,7 @@ export class OptionsWowSectionComponent implements OnInit {
       "DIALOGS.SELECT_INSTALLATION.INVALID_INSTALLATION_PATH",
       {
         selectedPath,
-      }
+      },
     );
 
     this.showError(dialogMessage);
