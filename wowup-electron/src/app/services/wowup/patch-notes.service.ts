@@ -24,6 +24,8 @@ const CHANGELOGS: ChangeLog[] = [
     <li>Update All keeps going when one addon fails to update</li>
     <li>Syncing addons at startup is much faster for large installs and no longer rewrites your addon list for every addon</li>
     <li>WowUp now accepts -q as a short form of --quit</li>
+    <li>Addon syncing now runs in WowUp's background process, and the automatic check no longer runs on top of a manual refresh</li>
+    <li>WowUp's window no longer has direct access to your files, only the background process does</li>
     </ul>
     <h4>Fixes</h4>
     <ul>
