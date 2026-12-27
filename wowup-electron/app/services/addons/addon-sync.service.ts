@@ -1,9 +1,18 @@
-import { Addon, AddonFolder, WowInstallation } from "wowup-lib-core";
+import {
+  Addon,
+  AddonFolder,
+  AddonProvider,
+  AddonSearchResult,
+  GenericProviderError,
+  WowInstallation,
+} from "wowup-lib-core";
 
 import {
   AddonScanEvent,
   AddonScanRequest,
   AddonScanSource,
+  AddonSyncEvent,
+  AddonSyncFailure,
   AppliedAddonSync,
   ApplyAddonSyncRequest,
   FolderScanResults,
@@ -35,21 +44,169 @@ export interface AddonSyncDeps {
   getProviders: () => ProviderLookup | undefined;
   /** Each scan's progress and provider failures, see `AddonScanEvent` */
   onScanEvent: (event: AddonScanEvent) => void;
+  /** Each sync's start, failures and end, see `AddonSyncEvent` */
+  onSyncEvent: (event: AddonSyncEvent) => void;
   log: ScanAssemblyLog & { error(...args: unknown[]): void };
 }
 
 /**
  * Scanning and syncing an installation's addons. A scan lists and fingerprints the folders, lets each
  * enabled provider match the ones no provider before it claimed, and builds the addon list from that.
- * Syncing still asks the providers from the renderer, which hands main each answer (applySync).
+ * A sync asks each enabled provider for the latest version of its addons and applies the answers.
  */
 export class AddonSyncService {
   /** Saving scan running right now, by installation id */
   private readonly _activeScans = new Map<string, Promise<Addon[]>>();
   /** Saving scan waiting for the running one to finish, by installation id */
   private readonly _queuedScans = new Map<string, Promise<Addon[]>>();
+  /** The sync of every installation running right now; callers meanwhile share it */
+  private _activeSync: Promise<void> | undefined;
 
   public constructor(private readonly deps: AddonSyncDeps) {}
+
+  /**
+   * Check every installation's addons for updates: one request per batch provider across all
+   * installations, then each other provider per installation. A provider that fails is reported
+   * (`syncError`) and the rest still run. A call while a sync runs shares that sync.
+   */
+  public syncAll(): Promise<void> {
+    if (this._activeSync === undefined) {
+      this._activeSync = this.runSync().finally(() => {
+        this._activeSync = undefined;
+      });
+    }
+    return this._activeSync;
+  }
+
+  private async runSync(): Promise<void> {
+    const providers = this.deps.getProviders();
+    if (!providers) {
+      throw new Error("Addon providers are not initialized");
+    }
+
+    const installations = this.deps.getInstallations();
+    const enabled = providers.getEnabledProviders();
+
+    this.deps.onSyncEvent({ type: "start" });
+    try {
+      for (const provider of enabled.filter((p) => p.canBatchFetch)) {
+        await this.syncBatchProvider(provider, installations);
+      }
+
+      for (const provider of enabled.filter((p) => !p.canBatchFetch)) {
+        for (const installation of installations) {
+          await this.syncStandardProvider(provider, installation);
+        }
+      }
+    } finally {
+      this.deps.onSyncEvent({ type: "complete" });
+    }
+  }
+
+  /** One request for all of the provider's addons, then each installation's answer applied on its own */
+  private async syncBatchProvider(provider: AddonProvider, installations: WowInstallation[]): Promise<void> {
+    try {
+      const addons = this.deps.repository.getAllForProvider(provider.name).filter((a) => a.isIgnored === false);
+      if (addons.length === 0) {
+        return;
+      }
+
+      const addonIds = addons.map((a) => a.externalId).filter((id): id is string => !!id);
+      const batch = await provider.getAllBatch(installations, addonIds);
+      const addonsFor = (installationId: string) => addons.filter((a) => a.installationId === installationId);
+
+      for (const [installationId, errors] of Object.entries(batch.errors)) {
+        const installationAddons = addonsFor(installationId);
+        const ownErrors = this.errorsForAddons(errors, installationAddons);
+        if (ownErrors.length > 0) {
+          this.applyProviderAnswer(provider, installationId, installationAddons, [], ownErrors);
+        }
+      }
+
+      for (const [installationId, searchResults] of Object.entries(batch.installationResults)) {
+        if (searchResults.length > 0) {
+          this.applyProviderAnswer(provider, installationId, addonsFor(installationId), searchResults, []);
+        }
+      }
+    } catch (e) {
+      // As the renderer's sync did: a failed batch request is logged, not shown
+      this.deps.log.error(`sync failed: ${provider.name}`, e);
+    }
+  }
+
+  /**
+   * A batch request carries every installation's addon ids, and a provider can report an id as
+   * missing for each installation it has no result for, including installations that don't have
+   * that addon (the hub does). Keep only the errors about these addons, plus any that name no addon.
+   */
+  private errorsForAddons(errors: Error[], addons: Addon[]): Error[] {
+    const externalIds = new Set(addons.map((a) => a.externalId?.toString()));
+    return errors.filter((error) => {
+      const addonId = (error as { addonId?: string }).addonId;
+      return !addonId || externalIds.has(addonId.toString());
+    });
+  }
+
+  private async syncStandardProvider(provider: AddonProvider, installation: WowInstallation): Promise<void> {
+    // Every addon of the installation goes to applySync, as the renderer's sync sent them, so a result
+    // naming another provider still lands on that provider's addon
+    const addons = this.deps.repository.getAllForInstallation(installation.id).filter((a) => a.isIgnored === false);
+    const addonIds = addons
+      .filter((a) => a.providerName === provider.name)
+      .map((a) => a.externalId)
+      .filter((id): id is string => typeof id === "string");
+    if (addonIds.length === 0) {
+      return;
+    }
+
+    try {
+      const { searchResults, errors } = await provider.getAll(installation, addonIds);
+      this.applyProviderAnswer(provider, installation.id, addons, searchResults, errors);
+    } catch (e) {
+      this.deps.log.error(`sync failed: ${provider.name}`, e);
+      this.deps.onSyncEvent({
+        type: "syncError",
+        providerName: provider.name,
+        installationId: installation.id,
+        error: serializeProviderError(e),
+      });
+    }
+  }
+
+  /** Save one provider's answer and report the addons it failed for or returned no file for */
+  private applyProviderAnswer(
+    provider: AddonProvider,
+    installationId: string,
+    addons: Addon[],
+    searchResults: AddonSearchResult[],
+    errors: Error[],
+  ): void {
+    const failures: AddonSyncFailure[] = errors.map((error) => ({
+      addonId: (error as { addonId?: string }).addonId,
+      warningType: error instanceof GenericProviderError ? error.warningType : undefined,
+    }));
+
+    const applied = this.applySync({ providerName: provider.name, addons, searchResults, failures });
+
+    errors.forEach((error, idx) => {
+      this.deps.onSyncEvent({
+        type: "syncError",
+        providerName: provider.name,
+        installationId,
+        addonName: applied.failureAddonNames[idx],
+        error: serializeProviderError(error),
+      });
+    });
+
+    for (const noFileAddon of applied.noFileAddons) {
+      this.deps.onSyncEvent({
+        type: "syncError",
+        providerName: noFileAddon.providerName,
+        installationId,
+        addonName: noFileAddon.name,
+      });
+    }
+  }
 
   public scan(request: ScanAddonsRequest): Promise<Addon[]> {
     if (!request.save) {

@@ -18,7 +18,12 @@ import { AddonRepository } from "../services/addons/addon-repository";
 import { AddonSyncService } from "../services/addons/addon-sync.service";
 import { copyPath, getLastModifiedFileDate, remove, unzipFile } from "../file.utils";
 import { AddonFolderService } from "../services/warcraft/addon-folder.service";
-import { ADDON_PROVIDERS_KEY, IPC_ADDON_SCAN_EVENT, USE_SYMLINK_MODE_PREFERENCE_KEY } from "../../src/common/constants";
+import {
+  ADDON_PROVIDERS_KEY,
+  IPC_ADDON_SCAN_EVENT,
+  IPC_ADDON_SYNC_EVENT,
+  USE_SYMLINK_MODE_PREFERENCE_KEY,
+} from "../../src/common/constants";
 import { WagoAdsController } from "./wago-ads.controller";
 import { IpcController } from "./ipc-controller";
 import { AppController } from "./app.controller";
@@ -121,6 +126,11 @@ export function registerControllers(deps: ControllerDeps): void {
     onScanEvent: (event) => {
       if (!deps.window.isDestroyed()) {
         deps.window.webContents.send(IPC_ADDON_SCAN_EVENT, event);
+      }
+    },
+    onSyncEvent: (event) => {
+      if (!deps.window.isDestroyed()) {
+        deps.window.webContents.send(IPC_ADDON_SYNC_EVENT, event);
       }
     },
     log,

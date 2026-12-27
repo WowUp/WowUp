@@ -8,7 +8,7 @@ import {
   AddonProvider,
   AddonSearchResult,
   AddonSearchResultFile,
-  AddonWarningType,
+  GenericProviderError,
   WowClientType,
   WowInstallation,
 } from "wowup-lib-core";
@@ -24,8 +24,8 @@ import { WarcraftService } from "../warcraft/warcraft.service";
 import { WowUpService } from "../wowup/wowup.service";
 import { AddonSyncApiService } from "../api/addon-sync-api.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
-import { AddonScanError, AddonSyncError, GenericProviderError } from "../../errors";
-import { AddonScanEvent } from "../../../common/models/addon-scan";
+import { AddonScanError, AddonSyncError } from "../../errors";
+import { AddonScanEvent, AddonSyncEvent } from "../../../common/models/addon-scan";
 import { AddonInstallService, InstallQueueItem } from "./addon-install.service";
 import {
   AddonService,
@@ -53,6 +53,7 @@ describe("AddonService", () => {
   let syncApi: jasmine.SpyObj<AddonSyncApiService>;
   /** What main's scan events reach, as the service subscribed to them */
   let scanEventListener: (event: AddonScanEvent) => void;
+  let syncEventListener: (event: AddonSyncEvent) => void;
   let installApi: jasmine.SpyObj<AddonInstallApiService>;
 
   /** Addons saved to storage, as getAllForInstallationIdAsync returns them. */
@@ -189,15 +190,11 @@ describe("AddonService", () => {
 
     addonProviderFactory = jasmine.createSpyObj<AddonProviderFactory>("AddonProviderFactory", [
       "getProvider",
-      "getBatchAddonProviders",
-      "getStandardAddonProviders",
       "getEnabledAddonProviders",
       "getProviderNames",
       "getNonRescanProviderNames",
     ]);
     addonProviderFactory.getProvider.and.callFake(((name: string) => (name === "Curse" ? provider : undefined)) as any);
-    addonProviderFactory.getBatchAddonProviders.and.returnValue([]);
-    addonProviderFactory.getStandardAddonProviders.and.returnValue([provider]);
     addonProviderFactory.getEnabledAddonProviders.and.returnValue([]);
     addonProviderFactory.getProviderNames.and.returnValue(["Curse"]);
     addonProviderFactory.getNonRescanProviderNames.and.returnValue(["GitHub"]);
@@ -205,24 +202,22 @@ describe("AddonService", () => {
     wowUpService = jasmine.createSpyObj<WowUpService>("WowUpService", ["getUseSymlinkMode"]);
     wowUpService.getUseSymlinkMode.and.resolveTo(false);
 
-    // Main applies the sync and hands the addons back as copies, like a real ipc round trip
     syncApi = jasmine.createSpyObj<AddonSyncApiService>("AddonSyncApiService", [
       "prepareScan",
       "scan",
       "onScanEvent",
-      "applySync",
+      "syncAll",
+      "onSyncEvent",
     ]);
     syncApi.onScanEvent.and.callFake((listener) => {
       scanEventListener = listener;
       return () => undefined;
     });
-    syncApi.applySync.and.callFake((request) =>
-      Promise.resolve({
-        addons: request.addons.map((a) => ({ ...a })),
-        failureAddonNames: request.failures.map(() => undefined),
-        noFileAddons: [],
-      }),
-    );
+    syncApi.onSyncEvent.and.callFake((listener) => {
+      syncEventListener = listener;
+      return () => undefined;
+    });
+    syncApi.syncAll.and.resolveTo();
     syncApi.prepareScan.and.resolveTo({ addonFolders: [] });
     syncApi.scan.and.resolveTo([]);
 
@@ -498,92 +493,103 @@ describe("AddonService", () => {
     });
   });
 
-  // What a sync does to an addon is main's job now, see app/services/addons/sync-results.spec.ts
-  describe("syncClient", () => {
-    it("should hand the provider's results to main with the addons it asked about", async () => {
-      const addon = createAddon();
-      const result = createSearchResult();
-      installed = [addon];
-      provider.getAll.and.resolveTo({ searchResults: [result], errors: [] });
+  // Main runs the sync, see app/services/addons/addon-sync.service.spec.ts
+  describe("syncAllClients", () => {
+    it("should ask main to sync and mark the service busy meanwhile", async () => {
+      const syncing: boolean[] = [];
+      service.syncing$.subscribe((value) => syncing.push(value));
+      const actions: string[] = [];
+      service.addonAction$.subscribe((action) => actions.push(action.type));
 
-      await service.syncClient(installation);
+      await service.syncAllClients();
 
-      expect(provider.getAll).toHaveBeenCalledWith(installation, ["1001"]);
-      expect(syncApi.applySync).toHaveBeenCalledWith({
+      expect(syncApi.syncAll).toHaveBeenCalledTimes(1);
+      expect(syncing).toEqual([false, true, false]);
+      expect(actions).toEqual(["sync"]);
+    });
+
+    it("should not throw when the sync fails, and still clear the busy state", async () => {
+      syncApi.syncAll.and.rejectWith(new Error("Addon providers are not initialized"));
+      const syncing: boolean[] = [];
+      service.syncing$.subscribe((value) => syncing.push(value));
+
+      await service.syncAllClients();
+
+      expect(syncing[syncing.length - 1]).toBeFalse();
+    });
+
+    it("should refresh whether any updates are available once the sync is done", async () => {
+      await service.syncAllClients();
+      const before = addonStorage.getAvailableForUpdate.calls.count();
+      addonStorage.getAvailableForUpdate.and.resolveTo([createAddon()]);
+      const available: boolean[] = [];
+      service.anyUpdatesAvailable$.subscribe((value) => available.push(value));
+
+      await service.syncAllClients();
+
+      expect(addonStorage.getAvailableForUpdate.calls.count()).toBeGreaterThan(before);
+      expect(available[available.length - 1]).toBeTrue();
+    });
+  });
+
+  describe("sync events", () => {
+    function reportedErrors(): AddonSyncError[] {
+      const reported: AddonSyncError[] = [];
+      service.syncError$.subscribe((e) => reported.push(e));
+      return reported;
+    }
+
+    it("should report a failure with the installation's name and the revived error", () => {
+      const reported = reportedErrors();
+
+      syncEventListener({
+        type: "syncError",
         providerName: "Curse",
-        addons: [addon],
-        searchResults: [result],
-        failures: [],
-      });
-    });
-
-    it("should copy what main applied back onto the caller's addons", async () => {
-      const addon = createAddon({ downloadUrl: "https://example.test/old.zip" });
-      installed = [addon];
-      provider.getAll.and.resolveTo({ searchResults: [createSearchResult()], errors: [] });
-      syncApi.applySync.and.resolveTo({
-        addons: [{ ...addon, downloadUrl: "https://example.test/new.zip" }],
-        failureAddonNames: [],
-        noFileAddons: [],
+        installationId: installation.id,
+        addonName: "Baganator",
+        error: { kind: "provider", name: "GenericProviderError", message: "gone" },
       });
 
-      await service.syncClient(installation);
-
-      expect(addon.downloadUrl).toEqual("https://example.test/new.zip");
-    });
-
-    it("should match what main applied to the caller's addons by id, not by position", async () => {
-      const first = createAddon({ id: "a-1", externalId: "1001", name: "Baganator" });
-      const second = createAddon({ id: "a-2", externalId: "1002", name: "Syndicator" });
-      installed = [first, second];
-      provider.getAll.and.resolveTo({ searchResults: [createSearchResult()], errors: [] });
-      syncApi.applySync.and.resolveTo({
-        addons: [{ ...second, summary: "updated" }],
-        failureAddonNames: [],
-        noFileAddons: [],
-      });
-
-      await service.syncClient(installation);
-
-      expect(first.summary).toBeUndefined();
-      expect(second.summary).toEqual("updated");
-    });
-
-    it("should pass a provider warning to main and report the error with the addon's name", async () => {
-      const addon = createAddon();
-      installed = [addon];
-      const error = Object.assign(new GenericProviderError(undefined, "gone", AddonWarningType.MissingOnProvider), {
-        addonId: "1001",
-      });
-      provider.getAll.and.resolveTo({ searchResults: [], errors: [error] });
-      syncApi.applySync.and.resolveTo({ addons: [addon], failureAddonNames: ["Baganator"], noFileAddons: [] });
-      const reported: AddonSyncError[] = [];
-      service.syncError$.subscribe((e) => reported.push(e));
-
-      await service.syncClient(installation);
-
-      expect(syncApi.applySync.calls.mostRecent().args[0].failures).toEqual([
-        { addonId: "1001", warningType: AddonWarningType.MissingOnProvider },
+      expect(reported.length).toBe(1);
+      expect(reported[0]).toBeInstanceOf(AddonSyncError);
+      expect([reported[0].providerName, reported[0].installationName, reported[0].addonName]).toEqual([
+        "Curse",
+        "Retail",
+        "Baganator",
       ]);
-      expect(reported.map((e) => [e.addonName, e.innerError])).toEqual([["Baganator", error]]);
+      expect(reported[0].innerError).toBeInstanceOf(GenericProviderError);
     });
 
-    it("should report the addons main found no file for", async () => {
-      installed = [createAddon()];
-      provider.getAll.and.resolveTo({ searchResults: [createSearchResult({ files: [] })], errors: [] });
-      syncApi.applySync.and.resolveTo({
-        addons: installed,
-        failureAddonNames: [],
-        noFileAddons: [{ name: "Baganator", providerName: "Curse" }],
+    it("should report an addon main found no file for, without an inner error", () => {
+      const reported = reportedErrors();
+
+      syncEventListener({
+        type: "syncError",
+        providerName: "Curse",
+        installationId: installation.id,
+        addonName: "Baganator",
       });
-      const reported: AddonSyncError[] = [];
-      service.syncError$.subscribe((e) => reported.push(e));
 
-      await service.syncClient(installation);
-
-      expect(reported.map((e) => [e.addonName, e.providerName, e.installationName])).toEqual([
-        ["Baganator", "Curse", "Retail"],
+      expect(reported.map((e) => [e.addonName, e.providerName, e.installationName, e.innerError])).toEqual([
+        ["Baganator", "Curse", "Retail", undefined],
       ]);
+    });
+
+    it("should report a failure for an installation it doesn't know with an empty name", () => {
+      const reported = reportedErrors();
+
+      syncEventListener({ type: "syncError", providerName: "Curse", installationId: "gone" });
+
+      expect(reported.map((e) => e.installationName)).toEqual([""]);
+    });
+
+    it("should ignore the start and complete events", () => {
+      const reported = reportedErrors();
+
+      syncEventListener({ type: "start" });
+      syncEventListener({ type: "complete" });
+
+      expect(reported).toEqual([]);
     });
   });
 
