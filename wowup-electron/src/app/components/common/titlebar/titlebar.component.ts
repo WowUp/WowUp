@@ -55,7 +55,7 @@ export class TitlebarComponent implements OnDestroy {
         this.isMaximized = isMaximized;
       });
 
-    this.electronService.on(IPC_WINDOW_ENTER_FULLSCREEN, () => {
+    const enterFullscreenSubscription = new Subscription(this.electronService.on(IPC_WINDOW_ENTER_FULLSCREEN, () => {
       this.isFullscreen = true;
       const localeKey = this.electronService.isMac ? "APP.FULLSCREEN_SNACKBAR.MAC" : "APP.FULLSCREEN_SNACKBAR.WINDOWS";
       const message = this._translateService.instant(localeKey);
@@ -67,13 +67,15 @@ export class TitlebarComponent implements OnDestroy {
         },
         verticalPosition: "top",
       });
-    });
+    }));
 
-    this.electronService.on(IPC_WINDOW_LEAVE_FULLSCREEN, () => {
+    const leaveFullscreenSubscription = new Subscription(this.electronService.on(IPC_WINDOW_LEAVE_FULLSCREEN, () => {
       this.isFullscreen = false;
       this._snackBarRef?.dismiss();
       this._snackBarRef = undefined;
-    });
+    }));
+
+    this._subscriptions.push(enterFullscreenSubscription, leaveFullscreenSubscription);
   }
 
   public ngOnDestroy(): void {

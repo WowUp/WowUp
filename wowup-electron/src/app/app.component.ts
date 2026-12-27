@@ -2,7 +2,7 @@
 /// <reference path="../typings.d.ts" />
 
 import * as _ from "lodash";
-import { BehaviorSubject, combineLatest, from, of } from "rxjs";
+import { BehaviorSubject, combineLatest, from, of, Subscription } from "rxjs";
 import { catchError, delay, distinctUntilChanged, filter, first, map, switchMap } from "rxjs/operators";
 import { Addon } from "wowup-lib-core";
 
@@ -78,6 +78,7 @@ import { ZoomDirection } from "./utils/zoom.utils";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
+  private readonly _ipcListeners = new Subscription();
   private _bundleUpdateDialog?: MatDialogRef<unknown>;
   private _autoUpdateInterval?: number;
   private _updatesOnHoldKey = "";
@@ -319,10 +320,10 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     // If user removes an addon, update the badge count
     this._addonService.addonRemoved$.pipe(switchMap(() => from(this.updateBadgeCount()))).subscribe();
 
-    this.electronService.on(IPC_MENU_ZOOM_IN_CHANNEL, this.onMenuZoomIn);
-    this.electronService.on(IPC_MENU_ZOOM_OUT_CHANNEL, this.onMenuZoomOut);
-    this.electronService.on(IPC_MENU_ZOOM_RESET_CHANNEL, this.onMenuZoomReset);
-    this.electronService.on(IPC_REQUEST_INSTALL_FROM_URL, this.onRequestInstallFromUrl);
+    this._ipcListeners.add(this.electronService.on(IPC_MENU_ZOOM_IN_CHANNEL, this.onMenuZoomIn));
+    this._ipcListeners.add(this.electronService.on(IPC_MENU_ZOOM_OUT_CHANNEL, this.onMenuZoomOut));
+    this._ipcListeners.add(this.electronService.on(IPC_MENU_ZOOM_RESET_CHANNEL, this.onMenuZoomReset));
+    this._ipcListeners.add(this.electronService.on(IPC_REQUEST_INSTALL_FROM_URL, this.onRequestInstallFromUrl));
 
     from(this.electronService.getAppOptions())
       .pipe(
@@ -391,9 +392,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   public ngOnDestroy(): void {
-    this.electronService.off(IPC_MENU_ZOOM_IN_CHANNEL, this.onMenuZoomIn);
-    this.electronService.off(IPC_MENU_ZOOM_OUT_CHANNEL, this.onMenuZoomOut);
-    this.electronService.off(IPC_MENU_ZOOM_RESET_CHANNEL, this.onMenuZoomReset);
+    this._ipcListeners.unsubscribe();
   }
 
   public onMenuZoomIn = (): void => {
@@ -408,7 +407,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     this._zoomService.applyZoom(ZoomDirection.ZoomReset).catch((e) => console.error(e));
   };
 
-  public onRequestInstallFromUrl = (evt: unknown, path?: string): void => {
+  public onRequestInstallFromUrl = (path?: string): void => {
     this.openInstallFromUrlDialog(path);
   };
 

@@ -1,12 +1,6 @@
 // If you import a module but never use any of the imported values other than as TypeScript types,
 // the resulting javascript file will look as if you never imported the module at all.
-import type {
-  IpcRendererEvent,
-  OpenDialogOptions,
-  OpenDialogReturnValue,
-  OpenExternalOptions,
-  Settings,
-} from "electron";
+import type { OpenDialogOptions, OpenDialogReturnValue, Settings } from "electron";
 import type { LoginItemSettings } from "electron/main";
 import { find } from "lodash";
 import minimist from "minimist";
@@ -53,7 +47,7 @@ import { IpcRequest } from "../../../common/models/ipc-request";
 import { IpcResponse } from "../../../common/models/ipc-response";
 import { ValueRequest } from "../../../common/models/value-request";
 import { ValueResponse } from "../../../common/models/value-response";
-import { MainChannels } from "../../../common/wowup";
+import type { Unsubscribe } from "../../../common/wowup";
 import { AppOptions, AppUpdateEvent, BundleUpdateEvent } from "../../../common/wowup/models";
 import { isProtocol } from "../../utils/string.utils";
 
@@ -114,13 +108,13 @@ export class ElectronService {
         console.error("Failed to get app version", e);
       });
 
-    this.onRendererEvent(IPC_APP_UPDATE_STATE, (evt, updateEvt: AppUpdateEvent) => {
+    this.on(IPC_APP_UPDATE_STATE, (updateEvt: AppUpdateEvent) => {
       console.log("IPC_APP_UPDATE_STATE", IPC_APP_UPDATE_STATE);
       console.log(updateEvt);
       this._appUpdateSrc.next(updateEvt);
     });
 
-    this.onRendererEvent(IPC_BUNDLE_UPDATE_READY, (evt, update: BundleUpdateEvent) => {
+    this.on(IPC_BUNDLE_UPDATE_READY, (update: BundleUpdateEvent) => {
       this._bundleUpdateSrc.next(update);
     });
 
@@ -135,50 +129,50 @@ export class ElectronService {
         console.error("Failed to get the bundle update", e);
       });
 
-    this.onRendererEvent(IPC_WINDOW_MINIMIZED, () => {
+    this.on(IPC_WINDOW_MINIMIZED, () => {
       this._windowMinimizedSrc.next(true);
     });
 
-    this.onRendererEvent(IPC_WINDOW_RESUME, () => {
+    this.on(IPC_WINDOW_RESUME, () => {
       this._windowResumedSrc.next(undefined);
     });
 
-    this.onRendererEvent(IPC_WINDOW_MAXIMIZED, () => {
+    this.on(IPC_WINDOW_MAXIMIZED, () => {
       this._windowMaximizedSrc.next(true);
     });
 
-    this.onRendererEvent(IPC_WINDOW_UNMAXIMIZED, () => {
+    this.on(IPC_WINDOW_UNMAXIMIZED, () => {
       this._windowMaximizedSrc.next(false);
     });
 
-    this.onRendererEvent("blur", () => {
+    this.on("blur", () => {
       this._windowFocusedSrc.next(false);
     });
 
-    this.onRendererEvent("focus", () => {
+    this.on("focus", () => {
       this._windowFocusedSrc.next(true);
     });
 
-    this.onRendererEvent(IPC_CUSTOM_PROTOCOL_RECEIVED, (evt, protocol: string) => {
+    this.on(IPC_CUSTOM_PROTOCOL_RECEIVED, (protocol: string) => {
       this._customProtocolSrc.next(protocol);
     });
 
-    this.onRendererEvent(IPC_POWER_MONITOR_LOCK, () => {
+    this.on(IPC_POWER_MONITOR_LOCK, () => {
       console.log("POWER_MONITOR_LOCK received", `navigator.onLine: ${navigator.onLine.toString()}`);
       this._powerMonitorSrc.next(IPC_POWER_MONITOR_LOCK);
     });
 
-    this.onRendererEvent(IPC_POWER_MONITOR_UNLOCK, () => {
+    this.on(IPC_POWER_MONITOR_UNLOCK, () => {
       console.log("POWER_MONITOR_UNLOCK received", `navigator.onLine: ${navigator.onLine.toString()}`);
       this._powerMonitorSrc.next(IPC_POWER_MONITOR_UNLOCK);
     });
 
-    this.onRendererEvent(IPC_POWER_MONITOR_SUSPEND, () => {
+    this.on(IPC_POWER_MONITOR_SUSPEND, () => {
       console.log("POWER_MONITOR_SUSPEND received", `navigator.onLine: ${navigator.onLine.toString()}`);
       this._powerMonitorSrc.next(IPC_POWER_MONITOR_SUSPEND);
     });
 
-    this.onRendererEvent(IPC_POWER_MONITOR_RESUME, () => {
+    this.on(IPC_POWER_MONITOR_RESUME, () => {
       console.log("POWER_MONITOR_RESUME received", `navigator.onLine: ${navigator.onLine.toString()}`);
       this._powerMonitorSrc.next(IPC_POWER_MONITOR_RESUME);
     });
@@ -254,10 +248,6 @@ export class ElectronService {
     }
 
     return this._opts;
-  }
-
-  public onRendererEvent(channel: MainChannels, listener: (event: IpcRendererEvent, ...args: any[]) => void): void {
-    window.wowup?.onRendererEvent(channel, listener);
   }
 
   public async getLocale(): Promise<string> {
@@ -345,7 +335,7 @@ export class ElectronService {
     request: TIN,
   ): Promise<TOUT> {
     return new Promise((resolve, reject) => {
-      window.wowup.onceRendererEvent(request.responseKey, (_evt: any, arg: TOUT) => {
+      window.wowup.rendererOnce(request.responseKey, (arg: TOUT) => {
         if (arg.error) {
           return reject(arg.error);
         }
@@ -366,12 +356,9 @@ export class ElectronService {
     }
   }
 
-  public on(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void): void {
-    window.wowup.rendererOn(channel, listener);
-  }
-
-  public off(channel: string, listener: (...args: any[]) => void): void {
-    window.wowup.rendererOff(channel, listener);
+  /** Listen to a channel main sends on; the listener gets the sent arguments. Returns the unsubscribe. */
+  public on(channel: string, listener: (...args: any[]) => void): Unsubscribe {
+    return window.wowup.rendererOn(channel, listener);
   }
 
   public send(channel: string, ...args: any[]): void {
@@ -380,7 +367,7 @@ export class ElectronService {
     /* eslint-enable @typescript-eslint/no-unsafe-argument */
   }
 
-  public openExternal(url: string, options?: OpenExternalOptions): Promise<void> {
-    return window.wowup.openExternal(url, options);
+  public openExternal(url: string): Promise<void> {
+    return window.wowup.openExternal(url);
   }
 }

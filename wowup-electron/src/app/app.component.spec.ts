@@ -59,7 +59,7 @@ describe("AppComponent", () => {
 
     zoomService = jasmine.createSpyObj("ZoomService", [""], {});
 
-    electronServiceSpy = jasmine.createSpyObj("ElectronService", ["invoke", "on", "off"], {
+    electronServiceSpy = jasmine.createSpyObj("ElectronService", ["invoke", "on"], {
       appOptions: { quit: null },
       getAppOptions: () => Promise.resolve({}),
       powerMonitor$: new Observable(),

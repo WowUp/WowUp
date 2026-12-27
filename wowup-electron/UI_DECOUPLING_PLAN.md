@@ -336,7 +336,7 @@ Done when: a sync is one `IPC_ADDON_SYNC_ALL` call, the renderer holds no provid
 sync-error toasts, busy spinner and update badge behave as before (check manually: refresh with a
 provider offline, an ignored addon, and the timer firing during a manual refresh).
 
-## Phase 8 — Renderer Off Node (`contextIsolation` on) 🟡 Step 1 done
+## Phase 8 — Renderer Off Node (`contextIsolation` on) 🟡 Steps 1 and 2 done
 
 Goal: the renderer runs with `nodeIntegration: false` / `contextIsolation: true`, and everything it
 needs from Electron or Node comes through one typed object the preload exposes with
@@ -419,30 +419,34 @@ version gave the renderer its own path helper instead (`src/common/paths.ts`); t
 
 ### Step 2 — a bridge that survives `contextIsolation`
 
-- [ ] Preload listeners return an unsubscribe and drop the event: `on(channel, listener)` wraps it
-      as `(_e, ...args) => listener(...args)` and returns `() => ipcRenderer.off(channel, wrapped)`.
-      `once` works the same way. Remove `rendererOff`.
-- [ ] Move `ElectronService.on` / `off` and every caller to the returned unsubscribe:
-      `app.component.ts`, `webview.component.ts`, `zoom.service.ts`, `addon-install-api.service.ts`,
-      `addon-sync-api.service.ts`, and the `onRendererEvent` users. Listener signatures lose the
-      leading event argument.
-- [ ] Expose everything with `contextBridge.exposeInMainWorld`: `wowup` (ipc, shell) and the
-      environment values (platform, portable, install id, background color).
-      Expose `log` as plain `info` / `warn` / `error` / `debug` functions instead of the
-      electron-log object. Keep the `window.opener === null` guard.
-- [ ] `src/common/wowup.d.ts` types the bridge without importing `electron`. Delete the stale
-      `MainChannels` / `RendererChannels` unions (the code uses the constants), or make them
-      accurate.
-- [ ] Check whether `win-ca` in the preload is still needed. Since Phase 5b all HTTP runs in main,
-      so it probably belongs there or nowhere.
-- [ ] Update `tests/test-helpers.ts` to the new bridge shape.
+Step 2 ✅ (the switches are still as they were)
+
+- [x] `app/ipc-bridge.ts`: `rendererOn` and `rendererOnce` drop the ipc event and return the unsubscribe.
+      `rendererOff` and the duplicate `onRendererEvent` are gone.
+- [x] `ElectronService.on` returns the unsubscribe and replaces `off` and `onRendererEvent`; every caller
+      uses it. The titlebar's fullscreen listeners and the options page's zoom listener were never removed
+      before; now they are.
+- [x] `app/preload.ts` builds one `PreloadGlobals` object and exposes it with `contextBridge` when
+      `process.contextIsolated` is set, else by assigning to `window` (`contextBridge` throws without
+      isolation). `log` is four plain functions. The `window.opener === null` guard stays.
+- [x] `src/app/utils/log.utils.ts`: the page's `console` overrides send an error as its stack, and fall back
+      to text for values the bridge can't copy, so logging can't throw.
+- [x] `src/common/wowup.d.ts` types the bridge without `electron`; the stale channel unions are deleted.
+- [x] `win-ca` is gone from the preload: it only patches Node's TLS, and all HTTP runs in main, which
+      loads it itself.
+- [x] Checked in the wago dev build, as is and with Step 3's settings applied temporarily (see there): sync
+      events, unsubscribing one of two listeners, once, window events, a rejected invoke, and logs reaching
+      main with stacks.
 
 ### Step 3 — flip the switches
 
-- [ ] `app/main.ts`: `nodeIntegration: false`, `contextIsolation: true` for the main window.
+- [ ] `app/main.ts`: `nodeIntegration: false`, `contextIsolation: true`, `sandbox: false` for the main window.
+      Without the last one Electron sandboxes the window and the preload can't load `electron-log`.
       Webviews already get `contextIsolation: true`.
 - [ ] `angular.webpack.js`: `target = "web"`, so a Node import fails the build instead of
       shipping.
+      Clear `.angular/cache` when switching: the old target's cache makes the build fail on `node:crypto`
+      (from `uuid`'s Node entry). With the cache off it builds and the app runs isolated.
 - [ ] Specs: make sure nothing relies on Node in the Karma Electron window. Moving the launcher to
       Chrome headless is optional.
 - [ ] Manual check in both flavors (wago and Overwolf):

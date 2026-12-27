@@ -64,16 +64,15 @@ export class WtfApiService {
 
   /** `onFileCount` hears how many files and folders go into the backup, before zipping starts */
   public async createBackup(installationId: string, onFileCount?: (count: number) => void): Promise<void> {
-    const listener = (_evt: unknown, progress: WtfBackupProgress) => {
+    const unsubscribe = this._electronService.on(IPC_WTF_BACKUP_PROGRESS, (progress: WtfBackupProgress) => {
       if (progress.installationId === installationId) {
         onFileCount?.(progress.fileCount);
       }
-    };
-    this._electronService.on(IPC_WTF_BACKUP_PROGRESS, listener);
+    });
     try {
       await this._electronService.invoke(IPC_WTF_CREATE_BACKUP, installationId);
     } finally {
-      this._electronService.off(IPC_WTF_BACKUP_PROGRESS, listener);
+      unsubscribe();
     }
   }
 

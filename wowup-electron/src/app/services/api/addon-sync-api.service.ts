@@ -1,5 +1,4 @@
 import { Injectable } from "@angular/core";
-import type { IpcRendererEvent } from "electron";
 import { Addon } from "wowup-lib-core";
 
 import {
@@ -37,9 +36,7 @@ export class AddonSyncApiService {
 
   /** Each scan's progress and provider failures, for every installation; returns the unsubscribe */
   public onScanEvent(listener: (event: AddonScanEvent) => void): () => void {
-    const handler = (_evt: IpcRendererEvent, event: AddonScanEvent) => listener(event);
-    this._electronService.on(IPC_ADDON_SCAN_EVENT, handler);
-    return () => this._electronService.off(IPC_ADDON_SCAN_EVENT, handler);
+    return this._electronService.on(IPC_ADDON_SCAN_EVENT, listener);
   }
 
   /** Check every installation's addons for updates and save what's found; shares a sync already running */
@@ -49,8 +46,6 @@ export class AddonSyncApiService {
 
   /** Each sync's start, failures and end; returns the unsubscribe */
   public onSyncEvent(listener: (event: AddonSyncEvent) => void): () => void {
-    const handler = (_evt: IpcRendererEvent, event: AddonSyncEvent) => listener(event);
-    this._electronService.on(IPC_ADDON_SYNC_EVENT, handler);
-    return () => this._electronService.off(IPC_ADDON_SYNC_EVENT, handler);
+    return this._electronService.on(IPC_ADDON_SYNC_EVENT, listener);
   }
 }

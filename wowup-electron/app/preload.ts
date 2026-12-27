@@ -1,32 +1,18 @@
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference
-/// <reference path="../src/common/wowup.d.ts" />
-
 // Must stay first: lets the externals below resolve when the bundle lives outside the install directory
 import "./preload-node-path";
 
-import { ipcRenderer, IpcRendererEvent, shell, OpenExternalOptions } from "electron";
+import { contextBridge, ipcRenderer, shell } from "electron";
 import * as log from "electron-log/renderer";
-import * as platform from "./platform";
+
+import type { PreloadGlobals } from "../src/common/wowup";
+import { createIpcBridge } from "./ipc-bridge";
 
 if (!process.isMainFrame) {
   throw new Error("Preload scripts should not be running in a subframe");
 }
 
-if (platform.isWin) {
-  const ca = require("win-ca");
-  const list: any[] = [];
-  ca({
-    async: true,
-    format: ca.der2.txt,
-    ondata: list,
-    onend: () => {
-      log.info("win-ca loaded");
-    },
-  });
-}
-
 function getArg(argKey: string): string {
-  for (const arg of window.process.argv) {
+  for (const arg of process.argv) {
     const [key, val] = arg.split("=");
     if (key === `--${argKey}`) {
       return val;
@@ -36,39 +22,26 @@ function getArg(argKey: string): string {
   throw new Error(`Arg not found: ${argKey}`);
 }
 
-const BASE_BG_COLOR = getArg("base-bg-color");
-const INSTALL_ID = getArg("install-id");
-
-function onRendererEvent(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void) {
-  ipcRenderer.on(channel, listener);
-}
-
-function onceRendererEvent(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void) {
-  ipcRenderer.once(channel, listener);
-}
-
-function rendererSend(channel: string, ...args: any[]) {
+/** Everything the page gets. It has to survive `contextBridge`: plain values and functions only. */
+function createGlobals(): PreloadGlobals {
   /* eslint-disable @typescript-eslint/no-unsafe-argument */
-  ipcRenderer.send(channel, ...args);
+  return {
+    log: {
+      debug: (...args) => log.debug(...args),
+      info: (...args) => log.info(...args),
+      warn: (...args) => log.warn(...args),
+      error: (...args) => log.error(...args),
+    },
+    baseBgColor: getArg("base-bg-color"),
+    installId: getArg("install-id"),
+    platform: process.platform,
+    isPortable: !!process.env.PORTABLE_EXECUTABLE_DIR,
+    wowup: {
+      ...createIpcBridge(ipcRenderer),
+      openExternal: (url) => shell.openExternal(url),
+    },
+  };
   /* eslint-enable @typescript-eslint/no-unsafe-argument */
-}
-
-function rendererInvoke(channel: string, ...args: any[]): Promise<any> {
-  /* eslint-disable @typescript-eslint/no-unsafe-argument */
-  return ipcRenderer.invoke(channel, ...args);
-  /* eslint-enable @typescript-eslint/no-unsafe-argument */
-}
-
-function rendererOff(channel: string, listener: (...args: any[]) => void) {
-  ipcRenderer.off(channel, listener);
-}
-
-function rendererOn(channel: string, listener: (event: IpcRendererEvent, ...args: any[]) => void) {
-  ipcRenderer.on(channel, listener);
-}
-
-function openExternal(url: string, options?: OpenExternalOptions): Promise<void> {
-  return shell.openExternal(url, options);
 }
 
 window.addEventListener("auxclick", (event) => {
@@ -77,20 +50,15 @@ window.addEventListener("auxclick", (event) => {
 
 try {
   if (window.opener === null) {
-    window.log = log;
-    window.baseBgColor = BASE_BG_COLOR;
-    window.installId = INSTALL_ID;
-    window.platform = process.platform;
-    window.isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR;
-    window.wowup = {
-      onRendererEvent,
-      onceRendererEvent,
-      rendererSend,
-      rendererInvoke,
-      rendererOff,
-      rendererOn,
-      openExternal,
-    };
+    const globals = createGlobals();
+    if (process.contextIsolated) {
+      for (const [key, value] of Object.entries(globals)) {
+        contextBridge.exposeInMainWorld(key, value);
+      }
+    } else {
+      // contextBridge throws without context isolation
+      Object.assign(window, globals);
+    }
   } else {
     console.log("HAS OPENER");
   }

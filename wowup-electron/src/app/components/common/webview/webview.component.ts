@@ -1,5 +1,5 @@
 import { AfterViewInit, Component, ElementRef, Input, NgZone, OnDestroy, ViewChild } from "@angular/core";
-import { Subject, takeUntil } from "rxjs";
+import { Subject, Subscription, takeUntil } from "rxjs";
 import { AdPageOptions } from "wowup-lib-core";
 import { ElectronService } from "../../../services/electron/electron.service";
 import { LinkService } from "../../../services/links/link.service";
@@ -18,6 +18,8 @@ export class WebViewComponent implements OnDestroy, AfterViewInit {
 
   private readonly destroy$: Subject<boolean> = new Subject<boolean>();
 
+  private readonly _ipcListeners = new Subscription();
+
   private _tag: Electron.WebviewTag;
 
   public constructor(
@@ -32,14 +34,14 @@ export class WebViewComponent implements OnDestroy, AfterViewInit {
       this.initWebviewCurseForge(this.webviewContainer);
     }
 
-    this._electronService.on("webview-new-window", this.onWebviewNewWindow);
+    this._ipcListeners.add(this._electronService.on("webview-new-window", this.onWebviewNewWindow));
   }
 
   public ngOnDestroy(): void {
     this.destroy$.next(true);
     this.destroy$.complete();
 
-    this._electronService.off("webview-new-window", this.onWebviewNewWindow);
+    this._ipcListeners.unsubscribe();
 
     // Clean up the webview element
     if (this._tag) {
@@ -88,7 +90,7 @@ export class WebViewComponent implements OnDestroy, AfterViewInit {
     // this._tag.openDevTools();
   };
 
-  private onWebviewNewWindow = (evt, details: Electron.HandlerDetails) => {
+  private onWebviewNewWindow = (details: Electron.HandlerDetails) => {
     console.debug(`webview-new-window`, details);
     this._ngZone.run(() => {
       this._linkService.confirmLinkNavigation(details.url).subscribe();
