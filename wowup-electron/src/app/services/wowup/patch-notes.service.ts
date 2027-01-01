@@ -26,6 +26,7 @@ const CHANGELOGS: ChangeLog[] = [
     <li>WowUp now accepts -q as a short form of --quit</li>
     <li>Addon syncing now runs in WowUp's background process, and the automatic check no longer runs on top of a manual refresh</li>
     <li>WowUp's window no longer has direct access to your files, only the background process does</li>
+    <li>Update several libraries WowUp is built with, including the one behind your addon lists, for their latest security fixes</li>
     </ul>
     <h4>Fixes</h4>
     <ul>
