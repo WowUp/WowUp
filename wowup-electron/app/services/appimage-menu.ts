@@ -48,15 +48,17 @@ function writeDesktop(directory: string, file: string, entry: string, replace: b
 
 function desktopEntryExists(dataDir: string, desktopFile: string): boolean {
   const directory = join(dataDir, "applications");
+  const suffix = "-" + desktopFile.toLowerCase();
   return (
     existsSync(directory) &&
-    readdirSync(directory).some((name) => name === desktopFile || name.endsWith("-" + desktopFile))
+    readdirSync(directory).some((name) => name === desktopFile || name.toLowerCase().endsWith(suffix))
   );
 }
 
 export async function offerAppImageMenu(
   desktopId: string,
   userData: string,
+  logo: string,
   confirm: () => Promise<boolean>,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
@@ -75,8 +77,7 @@ export async function offerAppImageMenu(
 
   const desktopFile = desktopId + ".desktop";
   const bundledEntry = join(appDir, desktopFile);
-  const bundledIcon = join(appDir, ".DirIcon");
-  if (!existsSync(bundledEntry) || !existsSync(bundledIcon) || !statSync(image).isFile()) return;
+  if (!existsSync(bundledEntry) || !existsSync(logo) || !statSync(image).isFile()) return;
   accessSync(image, constants.X_OK);
 
   const dataDir = dataHome && isAbsolute(dataHome) ? dataHome : join(homedir(), ".local", "share");
@@ -132,7 +133,7 @@ export async function offerAppImageMenu(
     !owned && repair ? existing.replace(/^Icon=[^\r\n]*/m, () => "Icon=" + desktopValue(icon)) : fields.join("\n");
   if (!existsSync(icon) || existing !== entry) {
     mkdirSync(iconFolder, { recursive: true });
-    copyFileSync(bundledIcon, icon);
+    copyFileSync(logo, icon);
     if (existing !== undefined && readFileSync(file, "utf8") !== existing) return;
     writeDesktop(appsDir, file, entry, existing !== undefined);
   }

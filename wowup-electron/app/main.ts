@@ -326,9 +326,9 @@ function createWindow(): BrowserWindow {
     windowOptions.frame = false;
   }
 
-  // Attempt to fix the missing icon issue on Ubuntu
+  const logo = getAssetPath(AppEnv.buildFlavor === "ow" ? WOWUP_LOGO_FILENAME_CF : WOWUP_LOGO_FILENAME);
   if (platform.isLinux) {
-    windowOptions.icon = getAssetPath(AppEnv.buildFlavor === "ow" ? WOWUP_LOGO_FILENAME_CF : WOWUP_LOGO_FILENAME);
+    windowOptions.icon = logo;
   }
 
   windowState.applyWindowBoundsToConfig(windowOptions);
@@ -337,10 +337,10 @@ function createWindow(): BrowserWindow {
   const window = new BrowserWindow(windowOptions);
   win = window;
   window.once("show", () => {
-    if (!app.isPackaged || appImageMenuChecked) return;
+    if (!platform.isLinux || !app.isPackaged || appImageMenuChecked) return;
     appImageMenuChecked = true;
     const name = AppEnv.buildFlavor === "ow" ? "WowUp-CF" : "WowUp";
-    void offerAppImageMenu(basename(process.execPath), app.getPath("userData"), async () => {
+    void offerAppImageMenu(basename(process.execPath), app.getPath("userData"), logo, async () => {
       const { response } = await dialog.showMessageBox(window, {
         type: "question",
         title: name,

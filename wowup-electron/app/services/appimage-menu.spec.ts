@@ -18,6 +18,7 @@ describe("AppImage application menu", () => {
   let root: string;
   let dataDir: string;
   let userData: string;
+  let logo: string;
   let appsDir: string;
   let desktop: string;
   let env: NodeJS.ProcessEnv;
@@ -28,6 +29,7 @@ describe("AppImage application menu", () => {
     return offerAppImageMenu(
       id,
       userData,
+      logo,
       () => {
         prompts += 1;
         return Promise.resolve(accept);
@@ -36,6 +38,10 @@ describe("AppImage application menu", () => {
       platform,
     );
   }
+
+  before(function () {
+    if (process.platform === "win32") this.skip();
+  });
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "appimage-menu-test-"));
@@ -48,7 +54,9 @@ describe("AppImage application menu", () => {
     mkdirSync(appDir);
     mkdirSync(userData);
     writeFileSync(image, "", { mode: 0o755 });
-    writeFileSync(join(appDir, ".DirIcon"), "icon bytes");
+    logo = join(root, "wowup_logo_cf.png");
+    writeFileSync(logo, "bundle logo");
+    writeFileSync(join(appDir, ".DirIcon"), "old Electron icon");
     writeFileSync(
       join(appDir, id + ".desktop"),
       "[Desktop Entry]\nType=Application\nName=Test App\nExec=AppRun --no-sandbox %U\nCategories=Utility;\nStartupWMClass=Test App\n",
@@ -67,7 +75,7 @@ describe("AppImage application menu", () => {
     assert.ok(entry.includes('Exec="' + root + '/App Image 100%% \\\\$test.AppImage" %U\n'));
     const icon = join(dataDir, id, "appimage-icon.png");
     assert.ok(entry.includes("Icon=" + icon + "\n"));
-    assert.equal(readFileSync(icon, "utf8"), "icon bytes");
+    assert.equal(readFileSync(icon, "utf8"), "bundle logo");
     assert.ok(entry.includes("StartupWMClass=Test App\n"));
 
     const update = join(root, "Updated AppImage");
@@ -77,6 +85,19 @@ describe("AppImage application menu", () => {
     assert.equal(prompts, 1);
     assert.ok(readFileSync(desktop, "utf8").includes('Exec="' + update + '" %U\n'));
     assert.deepEqual(readdirSync(appsDir), [id + ".desktop"]);
+  });
+
+  it("waits for the bundle logo instead of falling back to the AppImage icon", async () => {
+    rmSync(logo);
+    await offer();
+    assert.equal(prompts, 0);
+    assert.equal(existsSync(desktop), false);
+
+    rmSync(join(env.APPDIR, ".DirIcon"));
+    writeFileSync(logo, "bundle logo");
+    await offer();
+    assert.equal(prompts, 1);
+    assert.equal(readFileSync(join(dataDir, id, "appimage-icon.png"), "utf8"), "bundle logo");
   });
 
   it("remembers Skip across launches without writing a menu entry", async () => {
@@ -90,11 +111,12 @@ describe("AppImage application menu", () => {
 
   it("leaves externally registered launchers in place", async () => {
     mkdirSync(appsDir, { recursive: true });
-    const other = join(appsDir, "appimagekit-abcdef-" + id + ".desktop");
+    const filename = "appimagekit_abcdef-WowUp-CF.desktop";
+    const other = join(appsDir, filename);
     writeFileSync(other, "[Desktop Entry]\nName=Test App\nExec=/some/other/app\n");
     await offer();
     assert.equal(prompts, 0);
-    assert.deepEqual(readdirSync(appsDir), ["appimagekit-abcdef-" + id + ".desktop"]);
+    assert.deepEqual(readdirSync(appsDir), [filename]);
   });
 
   it("offers to repair a missing icon while preserving the existing command", async () => {
@@ -109,6 +131,7 @@ describe("AppImage application menu", () => {
     const entry = readFileSync(desktop, "utf8");
     assert.ok(entry.includes("Exec=/my/wrapper %U\n"));
     assert.ok(entry.includes("Icon=" + join(dataDir, id, "appimage-icon.png") + "\n"));
+    assert.equal(readFileSync(join(dataDir, id, "appimage-icon.png"), "utf8"), "bundle logo");
   });
 
   it("skips native and extracted launches", async () => {
