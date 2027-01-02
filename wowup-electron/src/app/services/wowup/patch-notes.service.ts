@@ -18,6 +18,10 @@ const CHANGELOGS: ChangeLog[] = [
   {
     Version: "2.27.0",
     html: `
+    <h4>Features</h4>
+    <ul>
+    <li>Linux: WowUp can now add its AppImage to your applications menu, so you can search for it and pin it like any other app</li>
+    </ul>
     <h4>Changes</h4>
     <ul>
     <li>macOS: WowUp no longer offers updates that need a newer version of macOS than yours, and tells you why</li>
@@ -34,6 +38,7 @@ const CHANGELOGS: ChangeLog[] = [
     <li>Fix installing an addon from a zip made on macOS picking up a hidden metadata file instead of the addon's toc</li>
     <li>Fix the missing dependency warning showing for addons that only depend on Blizzard's own addons</li>
     <li>Linux: fix starting WowUp with your computer launching the wrong AppImage</li>
+    <li>Linux: fix the AppImage using the Electron icon instead of WowUp's</li>
     <li>Fix the footer still showing an addon count when no addons are installed</li>
     </ul>
     `,
