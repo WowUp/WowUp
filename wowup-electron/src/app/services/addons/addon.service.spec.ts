@@ -12,7 +12,6 @@ import {
   WowInstallation,
 } from "wowup-lib-core";
 
-import { AddonInstallState } from "../../models/wowup/addon-install-state";
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { AddonStorageService } from "../storage/addon-storage.service";
@@ -23,14 +22,9 @@ import { AddonSyncApiService } from "../api/addon-sync-api.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
 import { AddonScanError, AddonSyncError } from "../../errors";
 import { AddonScanEvent, AddonSyncEvent } from "../../../common/models/addon-scan";
-import { AddonInstallService, InstallQueueItem } from "./addon-install.service";
-import {
-  AddonService,
-  DependencyInstallEvent,
-  DependencyInstallState,
-  ScanUpdate,
-  ScanUpdateType,
-} from "./addon.service";
+import { QueueInstallRequest } from "../../../common/models/addon-install";
+import { AddonInstallService } from "./addon-install.service";
+import { AddonService, DependencyInstallEvent, ScanUpdate, ScanUpdateType } from "./addon.service";
 import { AddonProviderFactory } from "./addon.provider.factory";
 
 describe("AddonService", () => {
@@ -52,10 +46,8 @@ describe("AddonService", () => {
 
   /** Addons saved to storage, as getAllForInstallationIdAsync returns them. */
   let installed: Addon[];
-  /** Every item handed to the install queue, in order. */
-  let enqueued: InstallQueueItem[];
-  /** When false, enqueued items are left pending so a test can settle them itself. */
-  let autoComplete: boolean;
+  /** Every install main was asked for, in order. */
+  let requested: QueueInstallRequest[];
 
   let service: AddonService;
 
@@ -145,19 +137,16 @@ describe("AddonService", () => {
     addonStorage.getByExternalIdAsync.and.resolveTo(undefined);
     addonStorage.getAvailableForUpdate.and.resolveTo([]);
 
-    enqueued = [];
-    autoComplete = true;
-    addonInstallService = jasmine.createSpyObj<AddonInstallService>("AddonInstallService", ["enqueue"], {
+    requested = [];
+    addonInstallService = jasmine.createSpyObj<AddonInstallService>("AddonInstallService", ["install"], {
       addonInstalled$: new Subject<AddonUpdateEvent>().asObservable(),
       installError$: new Subject<Error>().asObservable(),
+      dependencyInstall$: new Subject<DependencyInstallEvent>().asObservable(),
+      installing$: new Subject<boolean>().asObservable(),
     });
-    addonInstallService.enqueue.and.callFake((item) => {
-      enqueued.push(item);
-      if (autoComplete) {
-        // A finished install has been saved by main
-        installed = [...installed.filter((a) => a.id !== item.addon.id), item.addon];
-        item.completion.resolve();
-      }
+    addonInstallService.install.and.callFake((request) => {
+      requested.push(request);
+      return Promise.resolve();
     });
 
     analyticsService = jasmine.createSpyObj<AnalyticsService>("AnalyticsService", ["trackAction"]);
@@ -212,7 +201,10 @@ describe("AddonService", () => {
     syncApi.prepareScan.and.resolveTo({ addonFolders: [] });
     syncApi.scan.and.resolveTo([]);
 
-    installApi = jasmine.createSpyObj<AddonInstallApiService>("AddonInstallApiService", ["removeAddon"]);
+    installApi = jasmine.createSpyObj<AddonInstallApiService>("AddonInstallApiService", [
+      "removeAddon",
+      "getDependencyDetails",
+    ]);
     installApi.removeAddon.and.callFake((request) => Promise.resolve({ removedAddons: [request.addon] }));
 
     service = new AddonService(
@@ -248,121 +240,29 @@ describe("AddonService", () => {
     });
   });
 
-  describe("installOrUpdateAddon", () => {
-    it("should enqueue the addon with its install type and resolve when the queue completes it", async () => {
-      autoComplete = false;
+  describe("installAddon and updateAddon", () => {
+    it("should ask main to install, without saving the addon up front", async () => {
       const addon = createAddon();
-      let settled = false;
-
-      const promise = service.installOrUpdateAddon(addon, "update").then(() => (settled = true));
-      await Promise.resolve();
-
-      expect(enqueued.length).toEqual(1);
-      expect(enqueued[0].addon).toBe(addon);
-      expect(enqueued[0].installType).toEqual("update");
-      expect(settled).toBeFalse();
-
-      enqueued[0].completion.resolve();
-      await promise;
-      expect(settled).toBeTrue();
-    });
-
-    it("should reject when the queue rejects the item", async () => {
-      autoComplete = false;
-      const promise = service.installOrUpdateAddon(createAddon(), "install");
-
-      enqueued[0].completion.reject(new Error("boom"));
-
-      await expectAsync(promise).toBeRejectedWithError("boom");
-    });
-
-    it("should report pending and then forward queue progress to the caller", async () => {
       const onUpdate = jasmine.createSpy("onUpdate");
 
-      await service.installOrUpdateAddon(createAddon(), "install", onUpdate);
-      await enqueued[0].onUpdate(AddonInstallState.Installing, 75);
+      await service.installAddon(addon, onUpdate);
 
-      expect(onUpdate.calls.allArgs()).toEqual([
-        [AddonInstallState.Pending, 0],
-        [AddonInstallState.Installing, 75],
-      ]);
-    });
-
-    it("should snapshot the original addon", async () => {
-      const original = createAddon({ id: "old" });
-
-      await service.installOrUpdateAddon(createAddon(), "update", undefined, original);
-
-      expect(enqueued[0].originalAddon).toEqual(original);
-      expect(enqueued[0].originalAddon).not.toBe(original);
-    });
-
-    it("should throw when the addon has no download url", async () => {
-      await expectAsync(service.installOrUpdateAddon(createAddon({ downloadUrl: "" }), "install")).toBeRejected();
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should throw when the installation is missing", async () => {
-      await expectAsync(
-        service.installOrUpdateAddon(createAddon({ installationId: "missing" }), "install"),
-      ).toBeRejectedWithError(/installation not found/);
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should throw when the provider is missing", async () => {
-      await expectAsync(
-        service.installOrUpdateAddon(createAddon({ providerName: "Nope" }), "install"),
-      ).toBeRejectedWithError(/Provider not found/);
-      expect(enqueued.length).toEqual(0);
-    });
-  });
-
-  describe("installAddon", () => {
-    it("should enqueue an install and leave saving it to main", async () => {
-      const addon = createAddon();
-
-      await service.installAddon(addon);
-
-      expect(enqueued[0].installType).toEqual("install");
+      expect(addonInstallService.install).toHaveBeenCalledOnceWith({ addon, installType: "install" }, onUpdate);
       expect(addonStorage.setAsync).not.toHaveBeenCalled();
     });
-  });
 
-  describe("updateAddon", () => {
-    it("should enqueue an update", async () => {
-      await service.updateAddon(createAddon());
+    it("should ask main to update", async () => {
+      const addon = createAddon();
 
-      expect(enqueued[0].installType).toEqual("update");
+      await service.updateAddon(addon);
+
+      expect(requested).toEqual([{ addon, installType: "update" }]);
     });
 
-    it("should update the addon before installing its missing dependencies", async () => {
-      provider.getById.and.resolveTo(
-        createSearchResult({
-          externalId: "2002",
-          name: "Mouse Media",
-          files: [createFile({ folders: ["MouseMedia"] })],
-        }),
-      );
+    it("should reject when the install fails", async () => {
+      addonInstallService.install.and.rejectWith(new Error("bad zip"));
 
-      await service.updateAddon(
-        createAddon({ dependencies: [{ externalAddonId: "2002", type: AddonDependencyType.Required }] }),
-      );
-
-      expect(enqueued.map((item) => [item.addon.externalId, item.installType])).toEqual([
-        ["1001", "update"],
-        ["2002", "install"],
-      ]);
-    });
-
-    it("should not install dependencies that are already installed", async () => {
-      installed = [createAddon({ id: "dep-1", name: "Mouse Media", externalId: "2002" })];
-
-      await service.updateAddon(
-        createAddon({ dependencies: [{ externalAddonId: "2002", type: AddonDependencyType.Required }] }),
-      );
-
-      expect(enqueued.map((item) => item.addon.externalId)).toEqual(["1001"]);
-      expect(provider.getById).not.toHaveBeenCalled();
+      await expectAsync(service.installAddon(createAddon())).toBeRejectedWithError("bad zip");
     });
   });
 
@@ -389,7 +289,7 @@ describe("AddonService", () => {
 
       expect(result.updated).toEqual([addon]);
       expect(result.skipped).toEqual([]);
-      expect(enqueued.map((item) => item.addon)).toEqual([addon]);
+      expect(requested.map((item) => item.addon)).toEqual([addon]);
     });
 
     it("holds back an update that needs a newer game version than the installation runs", async () => {
@@ -400,7 +300,7 @@ describe("AddonService", () => {
 
       expect(result.updated).toEqual([]);
       expect(result.skipped).toEqual([addon]);
-      expect(enqueued).toEqual([]);
+      expect(requested).toEqual([]);
     });
 
     it("still updates the compatible addons in the same pass", async () => {
@@ -663,10 +563,10 @@ describe("AddonService", () => {
 
       await service.installPotentialAddon(searchResult, installation);
 
-      expect(enqueued.length).toEqual(1);
-      expect(enqueued[0].installType).toEqual("install");
-      expect(enqueued[0].addon.externalId).toEqual("1001");
-      expect(enqueued[0].addon.dependencies).toEqual([
+      expect(requested.length).toEqual(1);
+      expect(requested[0].installType).toEqual("install");
+      expect(requested[0].addon.externalId).toEqual("1001");
+      expect(requested[0].addon.dependencies).toEqual([
         { externalAddonId: "2002", type: AddonDependencyType.Required },
         { externalAddonId: "3003", type: AddonDependencyType.Embedded },
       ]);
@@ -677,8 +577,8 @@ describe("AddonService", () => {
 
       await service.installPotentialAddon(createSearchResult(), installation, undefined, target);
 
-      expect(enqueued[0].addon.latestVersion).toEqual("0.9.0");
-      expect(enqueued[0].addon.downloadUrl).toEqual("https://example.test/old.zip");
+      expect(requested[0].addon.latestVersion).toEqual("0.9.0");
+      expect(requested[0].addon.downloadUrl).toEqual("https://example.test/old.zip");
     });
 
     it("should throw when the addon is already installed", async () => {
@@ -688,26 +588,26 @@ describe("AddonService", () => {
         "Addon already installed",
       );
       expect(addonStorage.getByExternalIdAsync).toHaveBeenCalledWith("1001", "Curse", installation.id);
-      expect(enqueued.length).toEqual(0);
+      expect(requested.length).toEqual(0);
     });
 
     it("should do nothing when the search result has no files", async () => {
       await service.installPotentialAddon(createSearchResult({ files: undefined }), installation);
 
-      expect(enqueued.length).toEqual(0);
+      expect(requested.length).toEqual(0);
     });
   });
 
   describe("installBaseAddon", () => {
-    it("should look the addon up, save it and install it", async () => {
+    it("should look the addon up and have main save it as it is queued", async () => {
       provider.getById.and.resolveTo(createSearchResult());
 
       const addon = await service.installBaseAddon("1001", "Curse", installation);
 
       expect(addon?.externalId).toEqual("1001");
-      expect(addonStorage.setAsync).toHaveBeenCalledWith(addon?.id, addon);
-      expect(enqueued.length).toEqual(1);
-      expect(enqueued[0].addon).toBe(addon);
+      expect(requested.length).toEqual(1);
+      expect(requested[0].addon).toBe(addon);
+      expect(requested[0].saveFirst).toBeTrue();
     });
 
     it("should return undefined when the provider finds nothing", async () => {
@@ -716,7 +616,7 @@ describe("AddonService", () => {
       const addon = await service.installBaseAddon("1001", "Curse", installation);
 
       expect(addon).toBeUndefined();
-      expect(enqueued.length).toEqual(0);
+      expect(requested.length).toEqual(0);
     });
 
     it("should throw when the addon is already installed", async () => {
@@ -729,503 +629,48 @@ describe("AddonService", () => {
     });
   });
 
-  describe("installDependencies", () => {
-    /** Search results the mocked provider returns, keyed by external id. */
-    let catalog: Record<string, AddonSearchResult>;
-
-    /** Adds an addon to the provider's catalog, with one stable file holding the given required deps. */
-    function publish(externalId: string, requires: string[] = [], folders = [`Addon${externalId}`]) {
-      catalog[externalId] = createSearchResult({
-        externalId,
-        name: `Addon ${externalId}`,
-        files: [
-          createFile({
-            folders,
-            downloadUrl: `https://example.test/${externalId}.zip`,
-            dependencies: requires.map((id) => ({ externalAddonId: id, type: AddonDependencyType.Required })),
-          }),
-        ],
-      });
-    }
-
-    function requiring(...externalIds: string[]): Partial<Addon> {
-      return {
-        dependencies: externalIds.map((id) => ({ externalAddonId: id, type: AddonDependencyType.Required })),
-      };
-    }
-
-    function enqueuedIds(): Array<string | undefined> {
-      return enqueued.map((item) => item.addon.externalId);
-    }
-
-    beforeEach(() => {
-      catalog = {};
-      provider.getById.and.callFake((externalId) => Promise.resolve(catalog[externalId]));
-      publish("2002");
-      publish("3003");
-    });
-
-    it("should install each missing required dependency", async () => {
-      await service.installDependencies(createAddon(requiring("2002", "3003")));
-
-      expect(enqueuedIds()).toEqual(["2002", "3003"]);
-      expect(enqueued.every((item) => item.installType === "install")).toBeTrue();
-      expect(enqueued.every((item) => item.addon.installationId === installation.id)).toBeTrue();
-      expect(enqueued[0].addon.downloadUrl).toEqual("https://example.test/2002.zip");
-    });
-
-    it("should queue every dependency before any of them has finished", async () => {
-      autoComplete = false;
-
-      const done = service.installDependencies(createAddon(requiring("2002", "3003")));
-      await new Promise((r) => setTimeout(r));
-
-      expect(enqueuedIds()).toEqual(["2002", "3003"]);
-      enqueued.forEach((item) => item.completion.resolve());
-      await expectAsync(done).toBeResolved();
-    });
-
-    it("should install only one of two dependencies that ship the same folder", async () => {
-      publish("2002", [], ["Shared"]);
-      publish("3003", [], ["Shared"]);
-
-      await service.installDependencies(createAddon(requiring("2002", "3003")));
-
-      expect(enqueuedIds()).toEqual(["2002"]);
-    });
-
-    it("should look dependencies up with the parent's provider and installation", async () => {
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(addonProviderFactory.getProvider).toHaveBeenCalledWith("Curse");
-      expect(provider.getById).toHaveBeenCalledWith("2002", installation);
-      expect(addonStorage.getAllForInstallationIdAsync).toHaveBeenCalledWith(installation.id);
-    });
-
-    it("should save each dependency before installing it", async () => {
-      const savedAtEnqueue: Array<string | undefined> = [];
-      addonInstallService.enqueue.and.callFake((item) => {
-        savedAtEnqueue.push(...installed.map((a) => a.externalId));
-        enqueued.push(item);
-        item.completion.resolve();
-      });
-
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(savedAtEnqueue).toEqual(["2002"]);
-    });
-
-    it("should skip dependencies that are not required", async () => {
-      const addon = createAddon({
-        dependencies: [
-          { externalAddonId: "2002", type: AddonDependencyType.Optional },
-          { externalAddonId: "3003", type: AddonDependencyType.Embedded },
-          { externalAddonId: "4004", type: AddonDependencyType.Other },
-        ],
-      });
-
-      await service.installDependencies(addon);
-
-      expect(provider.getById).not.toHaveBeenCalled();
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should skip dependencies already installed from the same provider", async () => {
-      installed.push(createAddon({ id: "dep", externalId: "2002" }));
-
-      await service.installDependencies(createAddon(requiring("2002", "3003")));
-
-      expect(enqueuedIds()).toEqual(["3003"]);
-    });
-
-    it("should skip dependencies installed from another provider that carry this provider's id", async () => {
-      installed.push(
-        createAddon({
-          id: "dep",
-          providerName: "Wago",
-          externalId: "wago-syndicator",
-          externalIds: [
-            { providerName: "Wago", id: "wago-syndicator" },
-            { providerName: "Curse", id: "2002" },
-          ],
-        }),
-      );
-
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(provider.getById).not.toHaveBeenCalled();
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should skip dependencies whose folders are already installed", async () => {
-      publish("2002", [], ["Syndicator"]);
-      installed.push(
-        createAddon({ id: "dep", providerName: "Unknown", externalId: "", installedFolderList: ["Syndicator"] }),
-      );
-
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should not match the same id from a different provider", async () => {
-      installed.push(createAddon({ id: "other", providerName: "Wago", externalId: "2002" }));
-
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(enqueuedIds()).toEqual(["2002"]);
-    });
-
-    it("should skip dependencies the provider cannot find and keep going", async () => {
-      delete catalog["2002"];
-
-      await service.installDependencies(createAddon(requiring("2002", "3003")));
-
-      expect(enqueuedIds()).toEqual(["3003"]);
-    });
-
-    it("should keep going when looking a dependency up throws", async () => {
-      provider.getById.and.callFake((externalId) =>
-        externalId === "2002" ? Promise.reject(new Error("network")) : Promise.resolve(catalog[externalId]),
-      );
-
-      await expectAsync(service.installDependencies(createAddon(requiring("2002", "3003")))).toBeResolved();
-      expect(enqueuedIds()).toEqual(["3003"]);
-    });
-
-    it("should keep going when a dependency fails to install", async () => {
-      addonInstallService.enqueue.and.callFake((item) => {
-        enqueued.push(item);
-        if (item.addon.externalId === "2002") {
-          item.completion.reject(new Error("bad zip"));
-        } else {
-          item.completion.resolve();
-        }
-      });
-
-      await expectAsync(service.installDependencies(createAddon(requiring("2002", "3003")))).toBeResolved();
-      expect(enqueuedIds()).toEqual(["2002", "3003"]);
-    });
-
-    it("should install dependencies of dependencies", async () => {
-      publish("2002", ["3003"]);
-
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(enqueuedIds()).toEqual(["2002", "3003"]);
-    });
-
-    it("should stop at a dependency cycle", async () => {
-      publish("1001", ["2002"], ["Baganator"]);
-      publish("2002", ["1001"]);
-
-      await service.installAddon(createAddon(requiring("2002")));
-
-      expect(enqueuedIds()).toEqual(["1001", "2002"]);
-    });
-
-    it("should install a dependency shared by concurrent installs only once", async () => {
-      await Promise.all([
-        service.installDependencies(createAddon({ id: "a", externalId: "a", ...requiring("2002") })),
-        service.installDependencies(createAddon({ id: "b", externalId: "b", ...requiring("2002") })),
-      ]);
-
-      expect(enqueuedIds()).toEqual(["2002"]);
-    });
-
-    it("should try a dependency again once an earlier attempt has finished", async () => {
-      addonInstallService.enqueue.and.callFake((item) => {
-        enqueued.push(item);
-        item.completion.reject(new Error("bad zip"));
-      });
-
-      await service.installDependencies(createAddon(requiring("2002")));
-      installed.length = 0;
-      await service.installDependencies(createAddon(requiring("2002")));
-
-      expect(enqueuedIds()).toEqual(["2002", "2002"]);
-    });
-
-    it("should do nothing when the addon has no dependencies", async () => {
-      await service.installDependencies(createAddon({ dependencies: [] }));
-      await service.installDependencies(createAddon({ dependencies: undefined }));
-
-      expect(provider.getById).not.toHaveBeenCalled();
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should do nothing when the addon's provider or installation is missing", async () => {
-      await service.installDependencies(createAddon({ ...requiring("2002"), providerName: undefined }));
-      await service.installDependencies(createAddon({ ...requiring("2002"), providerName: "Nope" }));
-      await service.installDependencies(createAddon({ ...requiring("2002"), installationId: "missing" }));
-
-      expect(provider.getById).not.toHaveBeenCalled();
-      expect(enqueued.length).toEqual(0);
-    });
-
-    it("should look every dependency up before any lookup has answered", async () => {
-      provider.getById.and.returnValue(new Promise(() => {}));
-
-      void service.installDependencies(createAddon(requiring("2002", "3003")));
-      await new Promise((r) => setTimeout(r));
-
-      expect(provider.getById.calls.allArgs().map((args) => args[0])).toEqual(["2002", "3003"]);
-    });
-
-    describe("progress", () => {
-      function progressOf(events: DependencyInstallEvent[]) {
-        return events.map((e) => [e.addon.externalId, e.state, e.completed, e.total]);
-      }
-
-      it("should report resolving, then each dependency as it finishes, then complete", async () => {
-        const events: DependencyInstallEvent[] = [];
-        service.dependencyInstall$.subscribe((e) => events.push(e));
-
-        await service.installDependencies(createAddon(requiring("2002", "3003")));
-
-        expect(progressOf(events)).toEqual([
-          ["1001", DependencyInstallState.Resolving, 0, 2],
-          ["1001", DependencyInstallState.Installing, 0, 2],
-          ["1001", DependencyInstallState.Installing, 1, 2],
-          ["1001", DependencyInstallState.Installing, 2, 2],
-          ["1001", DependencyInstallState.Complete, 2, 2],
-        ]);
-      });
-
-      it("should count only the dependencies that need installing", async () => {
-        installed.push(createAddon({ id: "dep", externalId: "2002" }));
-        const events: DependencyInstallEvent[] = [];
-        service.dependencyInstall$.subscribe((e) => events.push(e));
-
-        await service.installDependencies(createAddon(requiring("2002", "3003")));
-
-        expect(events.filter((e) => e.state === DependencyInstallState.Installing).map((e) => e.total)).toEqual([1, 1]);
-      });
-
-      it("should report complete when no dependency needs installing", async () => {
-        const events: DependencyInstallEvent[] = [];
-        service.dependencyInstall$.subscribe((e) => events.push(e));
-
-        await service.installDependencies(createAddon({ ...requiring("2002"), providerName: "Nope" }));
-
-        expect(events.map((e) => e.state)).toEqual([DependencyInstallState.Resolving, DependencyInstallState.Complete]);
-        expect(service.getDependencyInstallStatuses()).toEqual([]);
-      });
-
-      it("should report nothing for an addon without dependencies", async () => {
-        const events: DependencyInstallEvent[] = [];
-        service.dependencyInstall$.subscribe((e) => events.push(e));
-
-        await service.installAddon(createAddon({ dependencies: [] }));
-
-        expect(events).toEqual([]);
-      });
-
-      it("should keep an addon installing from the start of its install until its dependencies are done", async () => {
-        autoComplete = false;
-        const installing: boolean[] = [];
-        service.installing$.subscribe((value) => installing.push(value));
-
-        const promise = service.installAddon(createAddon(requiring("2002")));
-        expect(service.isInstalling()).toBeTrue();
-        expect(service.getDependencyInstallStatuses().map((e) => e.state)).toEqual([DependencyInstallState.Resolving]);
-
-        await new Promise((r) => setTimeout(r));
-        enqueued[0].completion.resolve();
-        await new Promise((r) => setTimeout(r));
-        expect(service.isInstalling()).toBeTrue();
-        expect(service.getDependencyInstallStatuses().map((e) => e.state)).toEqual([DependencyInstallState.Installing]);
-
-        enqueued[1].completion.resolve();
-        await promise;
-        expect(service.isInstalling()).toBeFalse();
-        expect(service.getDependencyInstallStatuses()).toEqual([]);
-        expect(installing).toEqual([false, true, false]);
-      });
-
-      it("should drop the addon's dependency progress when the addon itself fails", async () => {
-        addonInstallService.enqueue.and.callFake((item) => {
-          enqueued.push(item);
-          item.completion.reject(new Error("bad zip"));
-        });
-
-        await expectAsync(service.installAddon(createAddon(requiring("2002")))).toBeRejectedWithError("bad zip");
-        expect(service.getDependencyInstallStatuses()).toEqual([]);
-        expect(service.isInstalling()).toBeFalse();
-      });
-    });
-
-    describe("wired into installs", () => {
-      it("should install required dependencies after installing the addon", async () => {
-        await service.installAddon(createAddon(requiring("2002")));
-
-        expect(enqueuedIds()).toEqual(["1001", "2002"]);
-      });
-
-      it("should install the dependencies of an addon picked from search", async () => {
-        const searchResult = createSearchResult({
-          files: [
-            createFile({
-              dependencies: [
-                { externalAddonId: "2002", type: AddonDependencyType.Required },
-                { externalAddonId: "3003", type: AddonDependencyType.Optional },
-              ],
-            }),
-          ],
-        });
-
-        await service.installPotentialAddon(searchResult, installation);
-
-        expect(enqueuedIds()).toEqual(["1001", "2002"]);
-      });
-
-      it("should install the dependencies of an addon installed by id", async () => {
-        publish("1001", ["2002"], ["Baganator"]);
-
-        await service.installBaseAddon("1001", "Curse", installation);
-
-        expect(enqueuedIds()).toEqual(["1001", "2002"]);
-      });
-
-      it("should not reuse the addon's progress callback for its dependencies", async () => {
-        autoComplete = false;
-        const onUpdate = jasmine.createSpy("onUpdate");
-
-        const promise = service.installAddon(createAddon(requiring("2002")), onUpdate);
-        await new Promise((r) => setTimeout(r));
-        enqueued[0].completion.resolve();
-        await new Promise((r) => setTimeout(r));
-
-        expect(enqueuedIds()).toEqual(["1001", "2002"]);
-        enqueued[1].completion.resolve();
-        await promise;
-        expect(onUpdate.calls.allArgs()).toEqual([[AddonInstallState.Pending, 0]]);
-      });
-
-      it("should still resolve the install when a dependency fails", async () => {
-        addonInstallService.enqueue.and.callFake((item) => {
-          enqueued.push(item);
-          if (item.addon.externalId === "2002") {
-            item.completion.reject(new Error("bad zip"));
-          } else {
-            item.completion.resolve();
-          }
-        });
-
-        await expectAsync(service.installAddon(createAddon(requiring("2002")))).toBeResolved();
-      });
-
-      it("should not install dependencies when the addon itself fails", async () => {
-        addonInstallService.enqueue.and.callFake((item) => {
-          enqueued.push(item);
-          item.completion.reject(new Error("bad zip"));
-        });
-
-        await expectAsync(service.installAddon(createAddon(requiring("2002")))).toBeRejectedWithError("bad zip");
-        expect(enqueuedIds()).toEqual(["1001"]);
-      });
-
-      it("should install required dependencies after updating the addon", async () => {
-        await service.updateAddon(createAddon(requiring("2002")));
-
-        expect(enqueuedIds()).toEqual(["1001", "2002"]);
+  describe("getDependencyDetails", () => {
+    it("should ask main, naming the installation", async () => {
+      const details = [{ externalAddonId: "2002", name: "Syndicator", installed: true }];
+      installApi.getDependencyDetails.and.resolveTo(details);
+      const dependencies = [{ externalAddonId: "2002", type: AddonDependencyType.Required }];
+
+      expect(await service.getDependencyDetails(dependencies, "Curse", installation)).toEqual(details);
+      expect(installApi.getDependencyDetails).toHaveBeenCalledOnceWith({
+        dependencies,
+        providerName: "Curse",
+        installationId: installation.id,
       });
     });
   });
 
-  describe("getDependencyDetails", () => {
-    const required = (...externalIds: string[]) =>
-      externalIds.map((externalAddonId) => ({ externalAddonId, type: AddonDependencyType.Required }));
+  describe("setProvider", () => {
+    it("should save the new addon as it is queued, then forget the old one and leave its folders", async () => {
+      provider.getById.and.resolveTo(createSearchResult({ externalId: "9009" }));
+      const old = createAddon({ id: "old", providerName: "Wago" });
 
-    beforeEach(() => {
-      provider.getAll.and.callFake((_installation, ids) =>
-        Promise.resolve({
-          searchResults: ids
-            .filter((id) => id !== "9999")
-            .map((id) =>
-              createSearchResult({
-                externalId: id,
-                name: `Addon ${id}`,
-                files: [createFile({ folders: [`Addon${id}`] })],
-              }),
-            ),
-          errors: [],
-        }),
+      await service.setProvider(old, "9009", "Curse", installation);
+
+      expect(requested.length).toEqual(1);
+      expect(requested[0].addon.externalId).toEqual("9009");
+      expect(requested[0]).toEqual(
+        jasmine.objectContaining({ originalAddon: old, installType: "install" as const, saveFirst: true }),
       );
+      expect(installApi.removeAddon).toHaveBeenCalledOnceWith({
+        addon: old,
+        removeDependencies: false,
+        removeDirectories: false,
+      });
     });
 
-    it("should fetch the names of dependencies that are not installed in one call", async () => {
-      const details = await service.getDependencyDetails(required("2002", "3003"), "Curse", installation);
+    it("should keep the old addon when the install fails", async () => {
+      provider.getById.and.resolveTo(createSearchResult({ externalId: "9009" }));
+      addonInstallService.install.and.rejectWith(new Error("bad zip"));
 
-      expect(details).toEqual([
-        { externalAddonId: "2002", name: "Addon 2002", installed: false },
-        { externalAddonId: "3003", name: "Addon 3003", installed: false },
-      ]);
-      expect(provider.getAll).toHaveBeenCalledOnceWith(installation, ["2002", "3003"]);
-    });
-
-    it("should use installed addons without asking the provider", async () => {
-      installed.push(createAddon({ id: "dep", name: "Syndicator", externalId: "2002" }));
-
-      const details = await service.getDependencyDetails(required("2002"), "Curse", installation);
-
-      expect(details).toEqual([{ externalAddonId: "2002", name: "Syndicator", installed: true }]);
-      expect(provider.getAll).not.toHaveBeenCalled();
-    });
-
-    it("should only fetch the dependencies that are not installed, keeping the given order", async () => {
-      installed.push(
-        createAddon({
-          id: "dep",
-          name: "Syndicator (Wago)",
-          providerName: "Wago",
-          externalId: "wago-syndicator",
-          externalIds: [{ providerName: "Curse", id: "3003" }],
-        }),
-      );
-
-      const details = await service.getDependencyDetails(required("2002", "3003"), "Curse", installation);
-
-      expect(details.map((d) => [d.name, d.installed])).toEqual([
-        ["Addon 2002", false],
-        ["Syndicator (Wago)", true],
-      ]);
-      expect(provider.getAll).toHaveBeenCalledOnceWith(installation, ["2002"]);
-    });
-
-    it("should mark a dependency installed when its folders already are", async () => {
-      installed.push(
-        createAddon({ id: "manual", providerName: "Unknown", externalId: "", installedFolderList: ["Addon2002"] }),
-      );
-
-      const details = await service.getDependencyDetails(required("2002"), "Curse", installation);
-
-      expect(details).toEqual([{ externalAddonId: "2002", name: "Addon 2002", installed: true }]);
-    });
-
-    it("should fall back to the id when the provider cannot resolve a dependency", async () => {
-      const details = await service.getDependencyDetails(required("9999", "2002"), "Curse", installation);
-
-      expect(details.map((d) => d.name)).toEqual(["9999", "Addon 2002"]);
-    });
-
-    it("should fall back to ids when the provider call fails", async () => {
-      provider.getAll.and.rejectWith(new Error("network"));
-
-      const details = await service.getDependencyDetails(required("2002"), "Curse", installation);
-
-      expect(details).toEqual([{ externalAddonId: "2002", name: "2002", installed: false }]);
-    });
-
-    it("should fall back to ids when the provider is missing", async () => {
-      const details = await service.getDependencyDetails(required("2002"), "Nope", installation);
-
-      expect(details).toEqual([{ externalAddonId: "2002", name: "2002", installed: false }]);
-    });
-
-    it("should return nothing for no dependencies", async () => {
-      expect(await service.getDependencyDetails([], "Curse", installation)).toEqual([]);
-      expect(addonStorage.getAllForInstallationIdAsync).not.toHaveBeenCalled();
+      await expectAsync(
+        service.setProvider(createAddon({ id: "old" }), "9009", "Curse", installation),
+      ).toBeRejectedWithError("bad zip");
+      expect(installApi.removeAddon).not.toHaveBeenCalled();
     });
   });
 

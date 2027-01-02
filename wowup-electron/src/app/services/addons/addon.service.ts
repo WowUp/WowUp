@@ -1,7 +1,7 @@
 import * as _ from "lodash";
 
 import { BehaviorSubject, firstValueFrom, forkJoin, from, Observable, of, Subject } from "rxjs";
-import { catchError, distinctUntilChanged, filter, first, map, switchMap, tap } from "rxjs/operators";
+import { catchError, filter, first, map, switchMap } from "rxjs/operators";
 import { v4 as uuidv4 } from "uuid";
 
 import { Injectable } from "@angular/core";
@@ -19,13 +19,11 @@ import {
 
 import { AddonScanError, AddonSyncError, GenericProviderError } from "../../errors";
 
-import { AddonInstallState } from "../../models/wowup/addon-install-state";
-
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { AddonVersionMismatch, AutoUpdateResult } from "../../models/wowup/addon-version-mismatch";
 
 import * as AddonUtils from "../../utils/addon.utils";
-import { getEnumName, getGameVersionList, WowInstallation } from "wowup-lib-core";
+import { getEnumName, WowInstallation } from "wowup-lib-core";
 import * as SearchResults from "../../utils/search-result.utils";
 
 import { AnalyticsService } from "../analytics/analytics.service";
@@ -38,6 +36,8 @@ import { AddonProviderFactory } from "./addon.provider.factory";
 import { AddonSyncApiService } from "../api/addon-sync-api.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
 import { containsOwnExternalId, setExternalIds } from "../../../common/addons/addon-rules";
+import { createAddon, getRequiredDependencies } from "../../../common/addons/create-addon";
+import { AddonDependencyDetail } from "../../../common/models/addon-install";
 import { AddonScanEvent, AddonSyncEvent } from "../../../common/models/addon-scan";
 import { reviveProviderError } from "../../addon-providers/remote-addon-provider";
 import {
@@ -45,36 +45,22 @@ import {
   AddonCategory,
   AddonChannelType,
   AddonDependency,
-  AddonDependencyType,
   AddonProvider,
   AddonSearchResult,
-  AddonSearchResultDependency,
   AddonSearchResultFile,
   ProtocolSearchResult,
   SearchByUrlResult,
   WowClientType,
 } from "wowup-lib-core";
-import { AddonInstallService, InstallQueueItem, InstallType } from "./addon-install.service";
+import {
+  AddonInstallService,
+  DependencyInstallEvent,
+  DependencyInstallState,
+  InstallProgressCallback,
+  InstallType,
+} from "./addon-install.service";
 
-export interface AddonDependencyDetail {
-  externalAddonId: string;
-  name: string;
-  installed: boolean;
-}
-
-export enum DependencyInstallState {
-  Resolving,
-  Installing,
-  Complete,
-}
-
-/** Progress of the required dependencies an addon install pulled in, the addon is the parent */
-export interface DependencyInstallEvent {
-  addon: Addon;
-  state: DependencyInstallState;
-  total: number;
-  completed: number;
-}
+export { AddonDependencyDetail, DependencyInstallEvent, DependencyInstallState };
 
 export enum ScanUpdateType {
   Start,
@@ -112,14 +98,6 @@ export class AddonService {
   private readonly _addonProviderChangeSrc = new Subject<AddonProvider>();
   private readonly _syncingSrc = new BehaviorSubject<boolean>(false);
 
-  private _activeInstalls: AddonUpdateEvent[] = [];
-  /** installationId|providerName|externalId of each dependency being installed right now */
-  private readonly _pendingDependencyInstalls = new Set<string>();
-  /** Dependency progress of each parent addon whose dependencies are still being installed, by addon id */
-  private readonly _activeDependencyInstalls = new Map<string, DependencyInstallEvent>();
-  private readonly _dependencyInstallSrc = new Subject<DependencyInstallEvent>();
-  private readonly _installingSrc = new BehaviorSubject<boolean>(false);
-
   public readonly addonAction$ = this._addonActionSrc.asObservable();
   public readonly addonInstalled$ = this._addonInstallService.addonInstalled$;
   public readonly addonRemoved$ = this._addonRemovedSrc.asObservable();
@@ -131,9 +109,9 @@ export class AddonService {
   public readonly anyUpdatesAvailable$ = this._anyUpdatesAvailableSrc.asObservable();
   public readonly addonProviderChange$ = this._addonProviderChangeSrc.asObservable();
   public readonly syncing$ = this._syncingSrc.asObservable();
-  public readonly dependencyInstall$ = this._dependencyInstallSrc.asObservable();
+  public readonly dependencyInstall$ = this._addonInstallService.dependencyInstall$;
   /** True while any install, or the dependencies one pulled in, is still running */
-  public readonly installing$ = this._installingSrc.pipe(distinctUntilChanged());
+  public readonly installing$ = this._addonInstallService.installing$;
 
   public constructor(
     private _addonStorage: AddonStorageService,
@@ -151,18 +129,13 @@ export class AddonService {
     // Likewise each sync's failures
     this._addonSyncApiService.onSyncEvent(this.onSyncEvent);
 
-    // This should keep the current update queue state snapshot up to date
-    this.addonInstalled$
-      .pipe(
-        tap(() => {
-          from(this.areAnyAddonsAvailableForUpdate())
-            .pipe(first())
-            .subscribe((updatesAvailable) => {
-              this._anyUpdatesAvailableSrc.next(updatesAvailable);
-            });
-        }),
-      )
-      .subscribe(this.updateActiveInstall);
+    this.addonInstalled$.subscribe(() => {
+      from(this.areAnyAddonsAvailableForUpdate())
+        .pipe(first())
+        .subscribe((updatesAvailable) => {
+          this._anyUpdatesAvailableSrc.next(updatesAvailable);
+        });
+    });
 
     this.addonRemoved$
       .pipe(switchMap(() => from(this.areAnyAddonsAvailableForUpdate())))
@@ -204,19 +177,16 @@ export class AddonService {
   }
 
   public isInstalling(addonId?: string): boolean {
-    if (!addonId) {
-      return this._activeInstalls.length > 0 || this._activeDependencyInstalls.size > 0;
-    }
-    return this._activeInstalls.find((install) => install.addon.id === addonId) !== undefined;
+    return this._addonInstallService.isInstalling(addonId);
   }
 
   /** Progress of every addon whose dependencies are still being installed */
   public getDependencyInstallStatuses(): DependencyInstallEvent[] {
-    return [...this._activeDependencyInstalls.values()];
+    return this._addonInstallService.getDependencyInstallStatuses();
   }
 
   public getInstallStatus(addonId: string): AddonUpdateEvent | undefined {
-    return this._activeInstalls.find((install) => install.addon.id === addonId);
+    return this._addonInstallService.getInstallStatus(addonId);
   }
 
   public async hasUpdatesAvailable(installation: WowInstallation): Promise<boolean> {
@@ -376,7 +346,7 @@ export class AddonService {
     externalId: string,
     providerName: string,
     installation: WowInstallation,
-    onUpdate: (installState: AddonInstallState, progress: number) => void = () => {},
+    onUpdate?: InstallProgressCallback,
     targetFile?: AddonSearchResultFile,
   ): Promise<Addon | undefined> {
     const existingAddon = await this.getByExternalId(externalId, providerName, installation.id);
@@ -387,8 +357,7 @@ export class AddonService {
     const addon = await this.getAddon(externalId, providerName, installation, targetFile).toPromise();
 
     if (addon?.id !== undefined) {
-      await this._addonStorage.setAsync(addon.id, addon);
-      await this.installAddon(addon, onUpdate);
+      await this._addonInstallService.install({ addon, installType: "install", saveFirst: true }, onUpdate);
       return addon;
     }
 
@@ -398,7 +367,7 @@ export class AddonService {
   public async installPotentialAddon(
     potentialAddon: AddonSearchResult,
     installation: WowInstallation,
-    onUpdate: (installState: AddonInstallState, progress: number) => void = () => {},
+    onUpdate?: InstallProgressCallback,
     targetFile?: AddonSearchResultFile,
   ): Promise<void> {
     const existingAddon = await this.getByExternalId(
@@ -416,235 +385,28 @@ export class AddonService {
       return undefined;
     }
 
-    const addon = this.createAddon(potentialAddon, targetFile ?? latestFile, installation);
-
-    if (addon?.id !== undefined) {
-      await this.installAddon(addon, onUpdate);
-    }
+    await this.installAddon(createAddon(uuidv4(), potentialAddon, targetFile ?? latestFile, installation), onUpdate);
   }
 
   public getRequiredDependencies(addon: Addon): AddonDependency[] {
-    return Array.isArray(addon.dependencies)
-      ? addon.dependencies.filter((dep) => dep.type === AddonDependencyType.Required)
-      : [];
+    return getRequiredDependencies(addon);
   }
 
   public getAllAddonsAvailableForUpdate(wowInstallation?: WowInstallation): Promise<Addon[]> {
     return this._addonStorage.getAvailableForUpdate(wowInstallation?.id);
   }
 
-  /**
-   * Install every required dependency of the addon that is not already present in its installation.
-   * Dependencies are looked up with the addon's own provider, installing a dependency installs its
-   * dependencies in turn. A dependency that fails is logged and skipped, it never fails the addon.
-   * All of them are resolved first and then queued together, so every one shows as pending at once.
-   * Progress is reported on dependencyInstall$ with the addon as the parent.
-   */
-  public async installDependencies(addon: Addon): Promise<void> {
-    const requiredDependencies = this.getRequiredDependencies(addon);
-    if (!requiredDependencies.length) {
-      return;
-    }
-
-    let progress: DependencyInstallEvent = {
-      addon,
-      state: DependencyInstallState.Resolving,
-      total: requiredDependencies.length,
-      completed: 0,
-    };
-    this.updateDependencyInstall(progress);
-
-    try {
-      const resolved = await this.resolveDependencies(addon, requiredDependencies);
-      if (!resolved.length) {
-        return;
-      }
-
-      progress = { ...progress, state: DependencyInstallState.Installing, total: resolved.length };
-      this.updateDependencyInstall(progress);
-
-      await Promise.all(
-        resolved.map(async ({ pendingKey, dependencyAddon }) => {
-          try {
-            console.log(`[InstallDependency] ${addon.name} requires ${dependencyAddon.name}`);
-            await this._addonStorage.setAsync(dependencyAddon.id, dependencyAddon);
-            await this.installAddon(dependencyAddon);
-          } catch (e) {
-            console.error(`[InstallDependencies] ${addon.name}: failed to install ${dependencyAddon.externalId}`, e);
-          } finally {
-            this._pendingDependencyInstalls.delete(pendingKey);
-            progress = { ...progress, completed: progress.completed + 1 };
-            this.updateDependencyInstall(progress);
-          }
-        }),
-      );
-    } finally {
-      this.updateDependencyInstall({ ...progress, state: DependencyInstallState.Complete });
-    }
-  }
-
-  /**
-   * The dependencies of the addon that need installing, looked up with its provider all at once.
-   * Each one returned holds its pending key until its install is done.
-   */
-  private async resolveDependencies(
-    addon: Addon,
-    requiredDependencies: AddonDependency[],
-  ): Promise<Array<{ pendingKey: string; dependencyAddon: Addon }>> {
-    const providerName = addon.providerName ?? "";
-    const installation = this._warcraftInstallationService.getWowInstallation(addon.installationId);
-    const provider = this._addonProviderService.getProvider(providerName);
-    if (!installation || !provider) {
-      console.warn(`[InstallDependencies] ${addon.name}: installation or provider not found`);
-      return [];
-    }
-
-    const installedAddons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
-
-    const lookups = await Promise.all(
-      requiredDependencies.map(async (dependency) => {
-        // Another install already pulling in the same dependency will finish it, so there is no need to wait
-        const pendingKey = `${installation.id}|${providerName}|${dependency.externalAddonId}`;
-        if (this._pendingDependencyInstalls.has(pendingKey)) {
-          return undefined;
-        }
-
-        this._pendingDependencyInstalls.add(pendingKey);
-        try {
-          const found = await this.findDependency(
-            dependency,
-            providerName,
-            provider,
-            installation,
-            addon,
-            installedAddons,
-          );
-          return { pendingKey, found };
-        } catch (e) {
-          console.error(`[InstallDependencies] ${addon.name}: failed to resolve ${dependency.externalAddonId}`, e);
-          return { pendingKey, found: undefined };
-        }
-      }),
-    );
-
-    // The same folders may already be installed under another provider, or by hand, or claimed by
-    // a dependency earlier in the list, so two of them never install the same folder
-    const claimedFolders = installedAddons.flatMap((ia) => ia.installedFolderList ?? []);
-    const resolved: Array<{ pendingKey: string; dependencyAddon: Addon }> = [];
-
-    for (const lookup of lookups) {
-      if (!lookup) {
-        continue;
-      }
-
-      const { pendingKey, found } = lookup;
-      if (found && _.intersection(found.folders, claimedFolders).length === 0) {
-        resolved.push({ pendingKey, dependencyAddon: found.dependencyAddon });
-        claimedFolders.push(...found.folders);
-        continue;
-      }
-      this._pendingDependencyInstalls.delete(pendingKey);
-    }
-
-    return resolved;
-  }
-
-  /**
-   * The addon to install for a dependency along with the folders it will install, or undefined when
-   * it is already present or cannot be found.
-   */
-  private async findDependency(
-    dependency: AddonDependency,
-    providerName: string,
-    provider: AddonProvider,
-    installation: WowInstallation,
-    parent: Addon,
-    installedAddons: Addon[],
-  ): Promise<{ dependencyAddon: Addon; folders: string[] } | undefined> {
-    if (this.isDependencyInstalled(dependency.externalAddonId, providerName, installedAddons)) {
-      return undefined;
-    }
-
-    const searchResult = await provider.getById(dependency.externalAddonId, installation);
-    const latestFile = SearchResults.getLatestFile(searchResult, installation.defaultAddonChannelType);
-    if (!searchResult || !latestFile) {
-      console.warn(`[InstallDependencies] ${parent.name}: dependency not found ${dependency.externalAddonId}`);
-      return undefined;
-    }
-
-    const dependencyAddon = this.createAddon(searchResult, latestFile, installation);
-    return dependencyAddon?.id ? { dependencyAddon, folders: latestFile.folders } : undefined;
-  }
-
-  private isDependencyInstalled(externalAddonId: string, providerName: string, installedAddons: Addon[]): boolean {
-    return this.findInstalledDependency(externalAddonId, providerName, installedAddons) !== undefined;
-  }
-
-  private findInstalledDependency(
-    externalAddonId: string,
-    providerName: string,
-    installedAddons: Addon[],
-  ): Addon | undefined {
-    return installedAddons.find(
-      (ia) =>
-        (ia.providerName === providerName && ia.externalId === externalAddonId) ||
-        !!ia.externalIds?.some((ext) => ext.providerName === providerName && ext.id === externalAddonId),
-    );
-  }
-
-  /**
-   * Resolve the name of each dependency and whether it is already installed, in the order given.
-   * Installed addons are used first, the rest are fetched from the provider in a single call.
-   * A dependency the provider cannot resolve falls back to its id for a name.
-   */
-  public async getDependencyDetails(
+  /** The name of each dependency and whether it is already installed, in the order given */
+  public getDependencyDetails(
     dependencies: AddonDependency[],
     providerName: string,
     installation: WowInstallation,
   ): Promise<AddonDependencyDetail[]> {
-    if (!dependencies.length) {
-      return [];
-    }
-
-    const installedAddons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
-    const details = dependencies.map((dependency): AddonDependencyDetail => {
-      const installedAddon = this.findInstalledDependency(dependency.externalAddonId, providerName, installedAddons);
-      return {
-        externalAddonId: dependency.externalAddonId,
-        name: installedAddon?.name ?? dependency.externalAddonId,
-        installed: installedAddon !== undefined,
-      };
+    return this._addonInstallApiService.getDependencyDetails({
+      dependencies,
+      providerName,
+      installationId: installation.id,
     });
-
-    const unresolved = details.filter((detail) => !detail.installed);
-    const provider = this._addonProviderService.getProvider(providerName);
-    if (!unresolved.length || !provider) {
-      return details;
-    }
-
-    try {
-      const result = await provider.getAll(
-        installation,
-        unresolved.map((detail) => detail.externalAddonId),
-      );
-      const installedFolders = installedAddons.flatMap((ia) => ia.installedFolderList ?? []);
-
-      for (const detail of unresolved) {
-        const searchResult = result.searchResults.find((sr) => sr.externalId === detail.externalAddonId);
-        if (!searchResult) {
-          continue;
-        }
-
-        detail.name = searchResult.name;
-        // Same check installDependencies uses, so the dialog agrees with what an install would do
-        const latestFile = SearchResults.getLatestFile(searchResult, installation.defaultAddonChannelType);
-        detail.installed = _.intersection(latestFile?.folders ?? [], installedFolders).length > 0;
-      }
-    } catch (e) {
-      console.error(`[DependencyDetails] failed to resolve dependencies`, e);
-    }
-
-    return details;
   }
 
   public async processAutoUpdates(): Promise<AutoUpdateResult> {
@@ -710,121 +472,14 @@ export class AddonService {
     return addons.length > 0;
   }
 
-  public async updateAddon(
-    addon: Addon,
-    onUpdate: (installState: AddonInstallState, progress: number) => void = () => {},
-    originalAddon: Addon | undefined = undefined,
-  ): Promise<void> {
-    if (typeof addon !== "object") {
-      return undefined;
-    }
-
-    await this.installOrUpdateAddon(addon, "update", onUpdate, originalAddon);
-
-    // A newer release can require addons the installed one did not
-    await this.installDependencies(addon);
+  /** Resolves once the addon and any dependencies the new release is missing are installed */
+  public updateAddon(addon: Addon, onUpdate?: InstallProgressCallback): Promise<void> {
+    return this._addonInstallService.install({ addon, installType: "update" }, onUpdate);
   }
 
-  public async installAddon(
-    addon: Addon,
-    onUpdate: (installState: AddonInstallState, progress: number) => void = () => {},
-    originalAddon: Addon | undefined = undefined,
-  ): Promise<void> {
-    if (typeof addon !== "object") {
-      console.warn("installAddon invalid addon id");
-      return undefined;
-    }
-
-    // Track the dependencies from the start, so nothing reads as done between the addon's own
-    // install completing and its dependencies being looked up
-    const requiredDependencies = this.getRequiredDependencies(addon);
-    if (requiredDependencies.length) {
-      this.updateDependencyInstall(
-        { addon, state: DependencyInstallState.Resolving, total: requiredDependencies.length, completed: 0 },
-        false,
-      );
-    }
-
-    try {
-      // Main saved the addon as part of the install
-      await this.installOrUpdateAddon(addon, "install", onUpdate, originalAddon);
-    } catch (e) {
-      if (requiredDependencies.length) {
-        this.updateDependencyInstall({ addon, state: DependencyInstallState.Complete, total: 0, completed: 0 });
-      }
-      throw e;
-    }
-
-    // Runs after the queue item has settled, so dependency installs never wait on the slot this one holds
-    await this.installDependencies(addon);
-  }
-
-  public async installOrUpdateAddon(
-    addon: Addon,
-    installType: InstallType,
-    onUpdate: (installState: AddonInstallState, progress: number) => void = () => {},
-    originalAddon: Addon | undefined = undefined,
-  ): Promise<void> {
-    if (typeof addon !== "object" || !addon.downloadUrl) {
-      console.error("installOrUpdateAddon invalid addon", addon);
-      throw new Error(`Addon not found or invalid: ${addon?.id ?? "unknown"}`);
-    }
-
-    // Fail here rather than in the queue: main checks both again, but the caller should hear now
-    this.getWowInstallation(addon);
-    this.getAddonProvider(addon);
-
-    // addonInstalled$ gets its pending event from the queue itself
-    onUpdate?.call(this, AddonInstallState.Pending, 0);
-
-    // create a ref for resolving or rejecting once the queue grabs this.
-    let completion = { resolve: () => {}, reject: () => {} };
-    const promise = new Promise<void>((resolve, reject) => {
-      completion = { resolve, reject };
-    });
-
-    const installQueueItem: InstallQueueItem = {
-      addon,
-      onUpdate,
-      completion,
-      installType,
-      originalAddon: originalAddon ? { ...originalAddon } : undefined,
-    };
-    this._addonInstallService.enqueue(installQueueItem);
-
-    return promise;
-  }
-
-  /**
-   * Keep the snapshot of current progress items up to date
-   * Remove them when complete or error
-   */
-  private updateActiveInstall = (updateEvent: AddonUpdateEvent): void => {
-    const itemIdx = this._activeInstalls.findIndex((install) => install.addon.id === updateEvent.addon.id);
-    if (itemIdx === -1) {
-      this._activeInstalls.push(updateEvent);
-    }
-
-    if ([AddonInstallState.Complete, AddonInstallState.Error].includes(updateEvent.installState)) {
-      _.remove(this._activeInstalls, (install) => install.addon.id === updateEvent.addon.id);
-    } else {
-      this._activeInstalls.splice(itemIdx, 1, updateEvent);
-    }
-    this._installingSrc.next(this.isInstalling());
-  };
-
-  /** Track the dependency progress of a parent addon, a Complete state drops it before anyone hears about it */
-  private updateDependencyInstall(evt: DependencyInstallEvent, notify = true): void {
-    if (evt.state === DependencyInstallState.Complete) {
-      this._activeDependencyInstalls.delete(evt.addon.id);
-    } else {
-      this._activeDependencyInstalls.set(evt.addon.id, evt);
-    }
-    this._installingSrc.next(this.isInstalling());
-
-    if (notify) {
-      this._dependencyInstallSrc.next(evt);
-    }
+  /** Resolves once the addon and the dependencies it is missing are installed */
+  public installAddon(addon: Addon, onUpdate?: InstallProgressCallback): Promise<void> {
+    return this._addonInstallService.install({ addon, installType: "install" }, onUpdate);
   }
 
   public async logDebugData(): Promise<void> {
@@ -905,7 +560,7 @@ export class AddonService {
           return undefined;
         }
 
-        return this.createAddon(searchResult, targetFile ?? latestFile, installation);
+        return createAddon(uuidv4(), searchResult, targetFile ?? latestFile, installation);
       }),
     );
   }
@@ -1231,13 +886,12 @@ export class AddonService {
       throw new Error(`External addon not found: ${providerName}|${externalId}`);
     }
 
-    await this.saveAddon(externalAddon);
-
-    if (!externalAddon.id) {
-      throw new Error(`External addon had no id`);
-    }
-
-    await this.installAddon(externalAddon, undefined, addon);
+    await this._addonInstallService.install({
+      addon: externalAddon,
+      originalAddon: addon,
+      installType: "install",
+      saveFirst: true,
+    });
     await this.removeAddon(addon, false, false);
   }
 
@@ -1348,59 +1002,6 @@ export class AddonService {
     }
   }
 
-  private createAddon(
-    searchResult: AddonSearchResult,
-    latestFile: AddonSearchResultFile | undefined,
-    installation: WowInstallation,
-  ): Addon | undefined {
-    if (!latestFile) {
-      return undefined;
-    }
-
-    const dependencies = Array.isArray(latestFile.dependencies)
-      ? latestFile.dependencies.map(this.createAddonDependency)
-      : [];
-
-    const fundingLinks = Array.isArray(searchResult.fundingLinks) ? [...searchResult.fundingLinks] : [];
-
-    return {
-      id: uuidv4(),
-      name: searchResult.name,
-      thumbnailUrl: searchResult.thumbnailUrl,
-      latestVersion: latestFile.version,
-      clientType: installation.clientType,
-      externalId: searchResult.externalId.toString(),
-      gameVersion: getGameVersionList([latestFile.gameVersion]),
-      author: searchResult.author,
-      downloadUrl: latestFile.downloadUrl,
-      externalUrl: searchResult.externalUrl,
-      providerName: searchResult.providerName,
-      channelType: installation.defaultAddonChannelType,
-      isIgnored: false,
-      autoUpdateEnabled: installation.defaultAutoUpdate,
-      autoUpdateNotificationsEnabled: installation.defaultAutoUpdate,
-      releasedAt: latestFile.releaseDate,
-      summary: searchResult.summary,
-      screenshotUrls: searchResult.screenshotUrls,
-      dependencies,
-      externalChannel: getEnumName(AddonChannelType, latestFile.channelType),
-      isLoadOnDemand: false,
-      externalLatestReleaseId: latestFile.externalId,
-      fundingLinks,
-      latestChangelog: latestFile.changelog,
-      latestChangelogVersion: latestFile.version,
-      installationId: installation.id,
-      installedFolderList: [],
-    };
-  }
-
-  private createAddonDependency = (dependency: AddonSearchResultDependency): AddonDependency => {
-    return {
-      externalAddonId: dependency.externalAddonId,
-      type: dependency.type,
-    };
-  };
-
   private trackInstallAction(installType: InstallType, addon: Addon) {
     this._analyticsService.trackAction(USER_ACTION_ADDON_INSTALL, {
       clientType: getEnumName(WowClientType, addon.clientType),
@@ -1414,22 +1015,5 @@ export class AddonService {
   private async areAnyAddonsAvailableForUpdate(): Promise<boolean> {
     const addons = await this.getAllAddonsAvailableForUpdate();
     return addons.length > 0;
-  }
-
-  private getWowInstallation(addon: Addon): WowInstallation {
-    const installation = this._warcraftInstallationService.getWowInstallation(addon.installationId);
-    if (installation === undefined) {
-      throw new Error(`installation not found: ${addon.installationId ?? ""}`);
-    }
-    return installation;
-  }
-
-  private getAddonProvider(addon: Addon): AddonProvider {
-    const addonProvider = this._addonProviderService.getProvider(addon.providerName ?? "");
-    if (addonProvider === undefined) {
-      throw new Error(`Provider not found: ${addon.providerName ?? ""}`);
-    }
-
-    return addonProvider;
   }
 }

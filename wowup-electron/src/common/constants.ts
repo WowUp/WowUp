@@ -141,7 +141,9 @@ export const IPC_WTF_DELETE_BACKUP = "wtf-delete-backup";
 export const IPC_WTF_APPLY_BACKUP = "wtf-apply-backup";
 export const IPC_WTF_SHOW_BACKUP_FOLDER = "wtf-show-backup-folder";
 export const IPC_ADDON_INSTALL = "addons-install";
-export const IPC_ADDON_INSTALL_PROGRESS = "addons-install-progress";
+export const IPC_ADDON_INSTALL_EVENT = "addons-install-event";
+export const IPC_ADDON_INSTALL_STATUS = "addons-install-status";
+export const IPC_ADDON_DEPENDENCY_DETAILS = "addons-dependency-details";
 export const IPC_ADDON_REMOVE = "addons-remove";
 
 // ADDON PROVIDER CONTROLLER

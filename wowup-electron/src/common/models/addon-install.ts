@@ -1,4 +1,4 @@
-import { Addon } from "wowup-lib-core";
+import { Addon, AddonDependency } from "wowup-lib-core";
 
 /**
  * Download an addon from its provider and install it over whatever version is in its AddOns folder.
@@ -35,10 +35,50 @@ export interface InstalledAddonFile {
 /** "retry": a download failed and is tried again shortly */
 export type AddonInstallPhase = "downloading" | "retry" | "backingUp" | "installing";
 
-/** Sent on IPC_ADDON_INSTALL_PROGRESS while an install runs in main */
-export interface AddonInstallProgress {
-  addonId: string;
-  phase: AddonInstallPhase;
+export type AddonInstallType = "install" | "update";
+
+/** Queue an addon to be installed, followed by the required dependencies it is missing */
+export interface QueueInstallRequest extends InstallAddonRequest {
+  installType: AddonInstallType;
+  /** Save the addon as it is queued, so a failed install leaves it there to be retried */
+  saveFirst?: boolean;
+}
+
+/** "resolving" from the moment the parent is queued until its dependencies have been looked up */
+export type DependencyInstallPhase = "resolving" | "installing" | "complete";
+
+/** How the required dependencies an install pulled in are doing; `addon` is the parent */
+export interface AddonDependencyInstallEvent {
+  type: "dependencies";
+  addon: Addon;
+  state: DependencyInstallPhase;
+  total: number;
+  completed: number;
+}
+
+/**
+ * Sent on IPC_ADDON_INSTALL_EVENT for every queued install, including the dependencies main queues by
+ * itself. They carry the whole addon because the page may never have seen it.
+ */
+export type AddonInstallEvent =
+  | { type: "pending"; addon: Addon; installType: AddonInstallType }
+  | { type: "phase"; addon: Addon; installType: AddonInstallType; phase: AddonInstallPhase }
+  /** `addon` is the addon as saved, `removedAddons` as in `InstalledAddonFile` */
+  | { type: "complete"; addon: Addon; installType: AddonInstallType; removedAddons: Addon[] }
+  | { type: "error"; addon: Addon; installType: AddonInstallType; message: string }
+  | AddonDependencyInstallEvent;
+
+export interface AddonDependencyDetailsRequest {
+  dependencies: AddonDependency[];
+  /** The parent addon's provider, which its dependencies come from too */
+  providerName: string;
+  installationId: string;
+}
+
+export interface AddonDependencyDetail {
+  externalAddonId: string;
+  name: string;
+  installed: boolean;
 }
 
 export interface RemoveAddonRequest {

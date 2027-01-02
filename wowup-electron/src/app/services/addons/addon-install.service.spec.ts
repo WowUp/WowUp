@@ -1,52 +1,25 @@
 /* eslint-disable @typescript-eslint/unbound-method */
-import { Addon, AddonChannelType, AddonDependencyType, WowClientType } from "wowup-lib-core";
+import { Addon, WowClientType } from "wowup-lib-core";
 
 import { USER_ACTION_ADDON_INSTALL } from "../../../common/constants";
-import { AddonInstallPhase, InstallAddonRequest, InstalledAddonFile } from "../../../common/models/addon-install";
+import { AddonInstallEvent, InstalledAddonFile, QueueInstallRequest } from "../../../common/models/addon-install";
 import { AddonInstallState } from "../../models/wowup/addon-install-state";
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
-import { AddonInstallService, InstallQueueItem, InstallType } from "./addon-install.service";
+import { AddonInstallService, DependencyInstallEvent, DependencyInstallState } from "./addon-install.service";
 
-interface Deferred {
-  promise: Promise<void>;
-  completion: { resolve: () => void; reject: (e: unknown) => void };
-}
-
-function createDeferred(): Deferred {
-  let completion: Deferred["completion"] = { resolve: () => {}, reject: () => {} };
-  const promise = new Promise<void>((resolve, reject) => {
-    completion = { resolve, reject };
-  });
-  return { promise, completion };
-}
-
-/** What main hands back for a good install: the addon marked installed */
-function fakeInstalled(request: InstallAddonRequest): InstalledAddonFile {
-  return {
-    addon: {
-      ...request.addon,
-      installedVersion: request.addon.latestVersion,
-      installedFolderList: ["Baganator"],
-      installedFolders: "Baganator",
-    },
-    removedAddons: [],
-  };
-}
-
-/** Main's phases for a good install, as it reports them */
-function goodInstall(request: InstallAddonRequest, onPhase: (phase: AddonInstallPhase) => void) {
-  onPhase("downloading");
-  onPhase("backingUp");
-  onPhase("installing");
-  return Promise.resolve(fakeInstalled(request));
-}
+const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 describe("AddonInstallService", () => {
   let analyticsService: jasmine.SpyObj<AnalyticsService>;
   let installApi: jasmine.SpyObj<AddonInstallApiService>;
-
+  /** Sends an event from main */
+  let send: (event: AddonInstallEvent) => void;
+  /** Settles the install calls made to main, in order */
+  let replies: Array<{ resolve: (installed: InstalledAddonFile) => void; reject: (e: Error) => void }>;
+  let events: AddonUpdateEvent[];
+  let dependencyEvents: DependencyInstallEvent[];
   let service: AddonInstallService;
 
   function createAddon(overrides: Partial<Addon> = {}): Addon {
@@ -55,238 +28,268 @@ describe("AddonInstallService", () => {
       name: "Baganator",
       providerName: "Curse",
       externalId: "1001",
-      externalLatestReleaseId: "5001",
       latestVersion: "1.2.0",
       installedVersion: "1.1.0",
-      downloadUrl: "https://example.test/baganator.zip",
       clientType: WowClientType.Retail,
-      channelType: AddonChannelType.Stable,
-      installationId: "install-1",
-      installedFolderList: [],
-      externalIds: [{ id: "1001", providerName: "Curse" }],
-      isIgnored: false,
-      autoUpdateEnabled: false,
-      autoUpdateNotificationsEnabled: false,
-      screenshotUrls: [],
       ...overrides,
     } as Addon;
   }
 
-  /** Runs one item through the install queue and waits for it to settle. */
-  async function runInstall(
-    addon: Addon,
-    installType: InstallType = "install",
-    onUpdate = jasmine.createSpy("onUpdate"),
-    originalAddon?: Addon,
-  ): Promise<{ result: Promise<void>; onUpdate: jasmine.Spy }> {
-    const deferred = createDeferred();
-    const item: InstallQueueItem = {
-      addon,
-      onUpdate,
-      completion: deferred.completion,
-      installType,
-      originalAddon,
-    };
-    service.enqueue(item);
-    // Settle without letting a rejection escape the helper, callers assert on it
-    await deferred.promise.catch(() => undefined);
-    return { result: deferred.promise, onUpdate };
-  }
+  const request = (addon: Addon): QueueInstallRequest => ({ addon, installType: "install" });
+  /** Main's copy of an addon, never the page's own object */
+  const installedCopy = (addon: Addon): Addon => ({ ...addon, installedVersion: addon.latestVersion });
+  const completeEvent = (addon: Addon, removedAddons: Addon[] = []): AddonInstallEvent => ({
+    type: "complete",
+    addon: installedCopy(addon),
+    installType: "install",
+    removedAddons,
+  });
+  const dependenciesEvent = (addon: Addon, state: "resolving" | "installing" | "complete"): AddonInstallEvent => ({
+    type: "dependencies",
+    addon: { ...addon },
+    state,
+    total: 1,
+    completed: 0,
+  });
 
-  /** Makes main's install hang until the returned functions are called, one per install */
-  function holdInstalls(): Array<() => void> {
-    const pending: Array<() => void> = [];
-    installApi.install.and.callFake(
-      (request) => new Promise<InstalledAddonFile>((resolve) => pending.push(() => resolve(fakeInstalled(request)))),
-    );
-    return pending;
-  }
-
-  function enqueueMany(count: number): Deferred[] {
-    return Array.from({ length: count }, (_, i) => {
-      const deferred = createDeferred();
-      service.enqueue({
-        addon: createAddon({ id: `addon-${i + 1}`, name: `Addon ${i + 1}` }),
-        onUpdate: () => {},
-        completion: deferred.completion,
-        installType: "install",
-      });
-      return deferred;
-    });
+  function createService() {
+    service = new AddonInstallService(analyticsService, installApi);
+    events = [];
+    dependencyEvents = [];
+    service.addonInstalled$.subscribe((e) => events.push(e));
+    service.dependencyInstall$.subscribe((e) => dependencyEvents.push(e));
   }
 
   beforeEach(() => {
     analyticsService = jasmine.createSpyObj<AnalyticsService>("AnalyticsService", ["trackAction"]);
-    installApi = jasmine.createSpyObj<AddonInstallApiService>("AddonInstallApiService", ["install"]);
-    installApi.install.and.callFake(goodInstall);
-
-    service = new AddonInstallService(analyticsService, installApi);
+    installApi = jasmine.createSpyObj<AddonInstallApiService>("AddonInstallApiService", [
+      "install",
+      "onInstallEvent",
+      "getInstallStatus",
+    ]);
+    replies = [];
+    installApi.install.and.callFake(
+      () => new Promise<InstalledAddonFile>((resolve, reject) => replies.push({ resolve, reject })),
+    );
+    installApi.onInstallEvent.and.callFake((listener) => {
+      send = listener;
+      return () => undefined;
+    });
+    installApi.getInstallStatus.and.resolveTo([]);
+    createService();
   });
 
-  describe("install queue", () => {
-    it("should hand the addon and the one it replaces to main", async () => {
+  describe("an install this page asked for", () => {
+    it("should show as pending before main has answered", () => {
       const addon = createAddon();
-      const original = createAddon({ id: "old", providerName: "Wago" });
+      const onUpdate = jasmine.createSpy("onUpdate");
 
-      const { result } = await runInstall(addon, "install", jasmine.createSpy("onUpdate"), original);
+      void service.install(request(addon), onUpdate);
 
-      await expectAsync(result).toBeResolved();
-      expect(installApi.install).toHaveBeenCalledWith({ addon, originalAddon: original }, jasmine.any(Function));
+      expect(installApi.install).toHaveBeenCalledOnceWith(request(addon));
+      expect(onUpdate).toHaveBeenCalledOnceWith(AddonInstallState.Pending, 0);
+      expect(events.map((e) => e.installState)).toEqual([AddonInstallState.Pending]);
+      expect(service.isInstalling("addon-1")).toBeTrue();
     });
 
-    it("should copy main's saved addon onto the queued addon object", async () => {
+    it("should report main's phases to the caller and the grids, a retry only to the grids", async () => {
       const addon = createAddon();
+      const onUpdate = jasmine.createSpy("onUpdate");
+      const done = service.install(request(addon), onUpdate);
 
-      await runInstall(addon);
+      send({ type: "pending", addon: { ...addon }, installType: "install" });
+      for (const phase of ["downloading", "retry", "backingUp", "installing"] as const) {
+        send({ type: "phase", addon: { ...addon }, installType: "install", phase });
+      }
+      send(completeEvent(addon));
+      replies[0].resolve({ addon: installedCopy(addon), removedAddons: [] });
+      await done;
 
-      expect(addon.installedVersion).toEqual("1.2.0");
-      expect(addon.installedFolderList).toEqual(["Baganator"]);
-    });
-
-    it("should report main's phases through onUpdate and addonInstalled$ in order", async () => {
-      const events: AddonUpdateEvent[] = [];
-      service.addonInstalled$.subscribe((e) => events.push(e));
-
-      const { onUpdate } = await runInstall(createAddon());
-
-      const expectedStates = [
+      expect(onUpdate.calls.allArgs()).toEqual([
+        [AddonInstallState.Pending, 0],
+        [AddonInstallState.Downloading, 25],
+        [AddonInstallState.BackingUp, 50],
+        [AddonInstallState.Installing, 75],
+        [AddonInstallState.Complete, 100],
+      ]);
+      expect(events.map((e) => e.installState)).toEqual([
+        AddonInstallState.Pending,
+        AddonInstallState.Pending,
         AddonInstallState.Downloading,
+        AddonInstallState.Retry,
         AddonInstallState.BackingUp,
         AddonInstallState.Installing,
         AddonInstallState.Complete,
-      ];
-      expect(onUpdate.calls.allArgs().map((args) => args[0])).toEqual(expectedStates);
-      expect(onUpdate.calls.allArgs().map((args) => args[1])).toEqual([25, 50, 75, 100]);
-      expect(events.map((e) => e.installState)).toEqual([AddonInstallState.Pending, ...expectedStates]);
+      ]);
+      expect(events.every((e) => e.addon === addon)).toBeTrue();
     });
 
-    it("should show a retry on the grids only, not to the caller", async () => {
-      installApi.install.and.callFake((request, onPhase) => {
-        onPhase("downloading");
-        onPhase("retry");
-        return goodInstall(request, onPhase);
+    it("should put the saved addon on the caller's object as soon as it is installed", async () => {
+      const addon = createAddon();
+      let resolved = false;
+      const done = service.install(request(addon)).then(() => (resolved = true));
+
+      send(completeEvent(addon));
+      await settle();
+      expect(addon.installedVersion).toEqual("1.2.0");
+      expect(resolved).toBeFalse();
+
+      // Changed while its dependencies were installing, main's reply is older than that
+      addon.autoUpdateEnabled = true;
+      replies[0].resolve({ addon: { ...installedCopy(addon), autoUpdateEnabled: false }, removedAddons: [] });
+      await done;
+      expect(addon.autoUpdateEnabled).toBeTrue();
+    });
+
+    it("should finish from the reply when it joined an install that had already reported complete", async () => {
+      const addon = createAddon();
+      const done = service.install(request(addon));
+
+      replies[0].resolve({ addon: installedCopy(addon), removedAddons: [] });
+      await done;
+
+      expect(addon.installedVersion).toEqual("1.2.0");
+      expect(events[events.length - 1].installState).toEqual(AddonInstallState.Complete);
+      expect(service.isInstalling()).toBeFalse();
+    });
+
+    it("should report a failure once, leave the addon alone and reject", async () => {
+      const addon = createAddon();
+      const onUpdate = jasmine.createSpy("onUpdate");
+      const errors: Error[] = [];
+      service.installError$.subscribe((e) => errors.push(e));
+      const done = service.install(request(addon), onUpdate);
+
+      send({ type: "error", addon: { ...addon }, installType: "install", message: "net::ERR_FAILED" });
+      replies[0].reject(new Error("net::ERR_FAILED"));
+
+      await expectAsync(done).toBeRejectedWithError("net::ERR_FAILED");
+      const failures = events.filter((e) => e.installState === AddonInstallState.Error);
+      expect(failures.map((e) => e.error?.message)).toEqual(["net::ERR_FAILED"]);
+      expect(onUpdate.calls.mostRecent().args).toEqual([AddonInstallState.Error, 100]);
+      expect(errors.length).toEqual(1);
+      expect(addon.installedVersion).toEqual("1.1.0");
+      expect(service.isInstalling()).toBeFalse();
+    });
+
+    it("should report a failure main never sent an event for", async () => {
+      const done = service.install(request(createAddon()));
+
+      replies[0].reject(new Error("no handler"));
+
+      await expectAsync(done).toBeRejected();
+      expect(events[events.length - 1].installState).toEqual(AddonInstallState.Error);
+      expect(service.isInstalling()).toBeFalse();
+    });
+
+    it("should survive a caller whose callback throws", () => {
+      const addon = createAddon();
+      void service.install(request(addon), () => {
+        throw new Error("ui gone");
       });
-      const events: AddonUpdateEvent[] = [];
-      service.addonInstalled$.subscribe((e) => events.push(e));
 
-      const { onUpdate } = await runInstall(createAddon());
+      send(completeEvent(addon));
 
-      expect(events.map((e) => e.installState)).toContain(AddonInstallState.Retry);
-      expect(onUpdate).not.toHaveBeenCalledWith(AddonInstallState.Retry, jasmine.anything());
+      expect(events[events.length - 1].installState).toEqual(AddonInstallState.Complete);
+    });
+  });
+
+  describe("installs it didn't ask for", () => {
+    it("should report the ones main starts by itself", () => {
+      const dependency = createAddon({ id: "dep-1", externalId: "2002" });
+
+      send({ type: "pending", addon: dependency, installType: "install" });
+      expect(service.getInstallStatus("dep-1")?.installState).toEqual(AddonInstallState.Pending);
+
+      send(completeEvent(dependency));
+      expect(events.map((e) => [e.addon.id, e.installState])).toEqual([
+        ["dep-1", AddonInstallState.Pending],
+        ["dep-1", AddonInstallState.Complete],
+      ]);
+      expect(service.isInstalling()).toBeFalse();
     });
 
-    it("should track the install type in analytics", async () => {
-      await runInstall(createAddon(), "update");
+    it("should pick up the ones already running when the page loads", async () => {
+      const addon = createAddon();
+      installApi.getInstallStatus.and.resolveTo([
+        dependenciesEvent(addon, "resolving"),
+        { type: "phase", addon, installType: "update", phase: "installing" },
+      ]);
+      createService();
+      await settle();
+
+      expect(service.getInstallStatus("addon-1")?.installState).toEqual(AddonInstallState.Installing);
+      expect(service.getDependencyInstallStatuses().length).toEqual(1);
+      expect(events.length).toEqual(1);
+    });
+
+    it("should keep showing how far one is when this page asks for it again", () => {
+      const addon = createAddon();
+      send({ type: "phase", addon: { ...addon }, installType: "update", phase: "downloading" });
+
+      void service.install({ addon, installType: "update" });
+
+      expect(service.getInstallStatus("addon-1")?.installState).toEqual(AddonInstallState.Downloading);
+      expect(events.map((e) => e.installState)).toEqual([AddonInstallState.Downloading]);
+    });
+
+    it("should not bring back one that finished while it was asking", async () => {
+      const addon = createAddon();
+      installApi.getInstallStatus.and.resolveTo([{ type: "phase", addon, installType: "update", phase: "installing" }]);
+      createService();
+      send(completeEvent(addon));
+      await settle();
+
+      expect(service.isInstalling()).toBeFalse();
+      expect(events.map((e) => e.installState)).toEqual([AddonInstallState.Complete]);
+    });
+  });
+
+  describe("dependencies", () => {
+    it("should count as installing until they are done", () => {
+      const installing: boolean[] = [];
+      service.installing$.subscribe((value) => installing.push(value));
+      const addon = createAddon();
+
+      send(dependenciesEvent(addon, "resolving"));
+      send({ type: "pending", addon, installType: "install" });
+      send(completeEvent(addon));
+      expect(service.isInstalling()).toBeTrue();
+      expect(service.isInstalling("addon-1")).toBeFalse();
+
+      send(dependenciesEvent(addon, "installing"));
+      expect(service.getDependencyInstallStatuses().map((e) => e.state)).toEqual([DependencyInstallState.Installing]);
+
+      send(dependenciesEvent(addon, "complete"));
+      expect(service.isInstalling()).toBeFalse();
+      expect(service.getDependencyInstallStatuses()).toEqual([]);
+      expect(dependencyEvents.map((e) => e.state)).toEqual([
+        DependencyInstallState.Resolving,
+        DependencyInstallState.Installing,
+        DependencyInstallState.Complete,
+      ]);
+      expect(installing).toEqual([false, true, false]);
+    });
+  });
+
+  describe("analytics", () => {
+    it("should track each install with its type, and the unknown addons main dropped as removed", () => {
+      const addon = createAddon();
+      send({
+        type: "complete",
+        addon,
+        installType: "update",
+        removedAddons: [createAddon({ id: "unknown-1", providerName: "Unknown" })],
+      });
 
       expect(analyticsService.trackAction).toHaveBeenCalledWith(
         USER_ACTION_ADDON_INSTALL,
         jasmine.objectContaining({ addonId: "1001", provider: "Curse", installType: "update" }),
       );
-    });
-
-    it("should track the unknown addons main dropped as removed", async () => {
-      installApi.install.and.callFake((request) =>
-        Promise.resolve({
-          ...fakeInstalled(request),
-          removedAddons: [createAddon({ id: "unknown-1", name: "Baganator", providerName: "Unknown" })],
-        }),
-      );
-
-      await runInstall(createAddon());
-
       expect(analyticsService.trackAction).toHaveBeenCalledWith(
         USER_ACTION_ADDON_INSTALL,
         jasmine.objectContaining({ provider: "Unknown", installType: "remove" }),
       );
     });
-
-    it("should reject and report an error when main's install fails", async () => {
-      installApi.install.and.rejectWith(new Error("bad zip"));
-      const events: AddonUpdateEvent[] = [];
-      service.addonInstalled$.subscribe((e) => events.push(e));
-      const addon = createAddon({ installedFolderList: ["Baganator"] });
-
-      const { result, onUpdate } = await runInstall(addon, "update");
-
-      await expectAsync(result).toBeRejectedWithError("bad zip");
-      expect(onUpdate).toHaveBeenCalledWith(AddonInstallState.Error, 100);
-      expect(events[events.length - 1].installState).toEqual(AddonInstallState.Error);
-      expect(addon.installedVersion).toEqual("1.1.0");
-    });
-
-    it("should keep processing later items after an install fails", async () => {
-      installApi.install.and.returnValues(
-        Promise.reject(new Error("bad zip")),
-        Promise.resolve(fakeInstalled({ addon: createAddon({ id: "addon-2" }) })),
-      );
-
-      const first = await runInstall(createAddon({ id: "addon-1" }));
-      const second = await runInstall(createAddon({ id: "addon-2", name: "Syndicator" }));
-
-      await expectAsync(first.result).toBeRejected();
-      await expectAsync(second.result).toBeResolved();
-    });
-
-    it("should report items waiting for a free slot as pending", async () => {
-      const pending = holdInstalls();
-      const events: AddonUpdateEvent[] = [];
-      service.addonInstalled$.subscribe((e) => events.push(e));
-
-      const deferreds = enqueueMany(4);
-
-      await new Promise((r) => setTimeout(r));
-      const statesOf = (id: string) => events.filter((e) => e.addon.id === id).map((e) => e.installState);
-      expect(statesOf("addon-1")).toEqual([AddonInstallState.Pending]);
-      expect(statesOf("addon-4")).toEqual([AddonInstallState.Pending]);
-      expect(installApi.install).toHaveBeenCalledTimes(3);
-
-      pending.forEach((resolve) => resolve());
-      await deferreds[0].promise;
-      await new Promise((r) => setTimeout(r));
-      pending.forEach((resolve) => resolve());
-      await Promise.all(deferreds.map((d) => d.promise));
-    });
-
-    it("should run at most three installs at the same time", async () => {
-      const pending = holdInstalls();
-
-      const deferreds = enqueueMany(4);
-
-      await new Promise((r) => setTimeout(r));
-      expect(installApi.install).toHaveBeenCalledTimes(3);
-
-      pending.shift()?.();
-      await deferreds[0].promise;
-      await new Promise((r) => setTimeout(r));
-      expect(installApi.install).toHaveBeenCalledTimes(4);
-
-      pending.forEach((resolve) => resolve());
-      await Promise.all(deferreds.map((d) => d.promise));
-    });
-
-    it("should report an error escaping the install and keep going", async () => {
-      const errors: Error[] = [];
-      service.installError$.subscribe((e) => errors.push(e));
-      installApi.install.and.rejectWith(new Error("bad zip"));
-      // A throw from the caller's callback in the error path escapes processInstallQueue
-      const throwing = jasmine.createSpy("onUpdate").and.throwError(new Error("ui gone"));
-
-      await runInstall(createAddon({ id: "addon-1" }), "install", throwing);
-      await new Promise((r) => setTimeout(r));
-      installApi.install.and.callFake(goodInstall);
-      const second = await runInstall(createAddon({ id: "addon-2" }));
-
-      expect(errors.map((e) => e.message)).toEqual(["ui gone"]);
-      await expectAsync(second.result).toBeResolved();
-    });
-  });
-
-  it("should keep the dependency list main saved", async () => {
-    const dependencies = [{ externalAddonId: "2002", type: AddonDependencyType.Required }];
-    const addon = createAddon({ dependencies: [...dependencies] });
-
-    await runInstall(addon);
-
-    expect(addon.dependencies).toEqual(dependencies);
   });
 });
