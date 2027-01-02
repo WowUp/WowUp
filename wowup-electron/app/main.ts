@@ -37,7 +37,7 @@ import {
   WOWUP_LOGO_FILENAME,
   WOWUP_LOGO_FILENAME_CF,
 } from "../src/common/constants";
-import { AppOptions } from "../src/common/wowup/models";
+import { AppOptions, MenuConfig } from "../src/common/wowup/models";
 import { createAppMenu } from "./app-menu";
 import { appUpdater } from "./app-updater";
 import { wagoHandler } from "./wago-handler";
@@ -336,22 +336,24 @@ function createWindow(): BrowserWindow {
   // Create the browser window.
   const window = new BrowserWindow(windowOptions);
   win = window;
-  window.once("show", () => {
-    if (!platform.isLinux || !app.isPackaged || appImageMenuChecked) return;
+
+  function offerLauncher({ message, add, skip }: MenuConfig["appImagePrompt"]): void {
+    if (appImageMenuChecked) return;
     appImageMenuChecked = true;
     const name = AppEnv.buildFlavor === "ow" ? "WowUp-CF" : "WowUp";
     void offerAppImageMenu(basename(process.execPath), app.getPath("userData"), logo, async () => {
       const { response } = await dialog.showMessageBox(window, {
         type: "question",
         title: name,
-        message: `Add ${name} to your applications menu?`,
-        buttons: ["Add to Applications", "Skip"],
+        message,
+        buttons: [add, skip],
         defaultId: 1,
         cancelId: 1,
       });
       return response === 0;
     }).catch((err) => log.warn("Could not register the AppImage launcher", err));
-  });
+  }
+
   windowState.trackWindowPlacement(win);
 
   windowState.restoreMainWindowBounds(win);
@@ -361,6 +363,12 @@ function createWindow(): BrowserWindow {
   initializeStoreIpcHandlers();
   registerControllers({
     window: win,
+    onMenuReady: ({ appImagePrompt }) => {
+      if (!platform.isLinux || !app.isPackaged) return;
+      // Translated menu labels can arrive before or after the first visible window.
+      if (window.isVisible()) offerLauncher(appImagePrompt);
+      else window.once("show", () => offerLauncher(appImagePrompt));
+    },
     addonStore: getAddonStore(),
     preferenceStore: getPreferenceStore(),
     sensitiveStore: getSensitiveStore(),

@@ -49,6 +49,11 @@
   },
   "APP": {
     "APP_MENU": {
+      "APPIMAGE": {
+        "ADD": "添加到应用程序",
+        "MESSAGE": "要将 {name} 添加到应用程序菜单吗？",
+        "SKIP": "跳过"
+      },
       "EDIT": {
         "COPY": "复制",
         "CUT": "剪切",

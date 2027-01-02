@@ -19,6 +19,7 @@ import { AddonSyncService } from "../services/addons/addon-sync.service";
 import { copyPath, getLastModifiedFileDate, remove, unzipFile } from "../file.utils";
 import { AddonFolderService } from "../services/warcraft/addon-folder.service";
 import { ADDON_PROVIDERS_KEY, IPC_ADDON_SCAN_EVENT, USE_SYMLINK_MODE_PREFERENCE_KEY } from "../../src/common/constants";
+import { MenuConfig } from "../../src/common/wowup/models";
 import { WagoAdsController } from "./wago-ads.controller";
 import { IpcController } from "./ipc-controller";
 import { AppController } from "./app.controller";
@@ -52,6 +53,7 @@ import { wagoHandler } from "../wago-handler";
 
 export interface ControllerDeps {
   window: BrowserWindow;
+  onMenuReady: (config: MenuConfig) => void;
   addonStore: Store;
   preferenceStore: Store;
   sensitiveStore: Store;
@@ -209,7 +211,7 @@ export function registerControllers(deps: ControllerDeps): void {
     new MetricsController(metricsService),
     new AppController(takePendingOpenUrls, log),
     new WindowController(deps.window, deps.preferenceStore),
-    new MenuController(deps.window),
+    new MenuController(deps.window, deps.onMenuReady),
     new FileSystemController(fileSystemService, log),
     new PushController(),
   ];

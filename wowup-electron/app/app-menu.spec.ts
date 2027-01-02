@@ -6,6 +6,7 @@ import { createMacMenuItems } from "./app-menu";
 import { MenuConfig } from "../src/common/wowup/models";
 
 const CONFIG: MenuConfig = {
+  appImagePrompt: { message: "add to menu?", add: "add", skip: "skip" },
   editLabel: "edit",
   viewLabel: "view",
   zoomOutLabel: "zoom out",

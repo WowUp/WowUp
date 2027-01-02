@@ -49,6 +49,11 @@
   },
   "APP": {
     "APP_MENU": {
+      "APPIMAGE": {
+        "ADD": "Zu Anwendungen hinzufügen",
+        "MESSAGE": "{name} zum Anwendungsmenü hinzufügen?",
+        "SKIP": "Überspringen"
+      },
       "EDIT": {
         "COPY": "Kopieren",
         "CUT": "Ausschneiden",

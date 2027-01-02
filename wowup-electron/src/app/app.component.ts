@@ -719,6 +719,13 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
       .toPromise();
 
     const config: MenuConfig = {
+      appImagePrompt: {
+        message: this._translateService.instant("APP.APP_MENU.APPIMAGE.MESSAGE", {
+          name: AppConfig.curseforge.enabled ? "WowUp-CF" : "WowUp",
+        }),
+        add: this._translateService.instant("APP.APP_MENU.APPIMAGE.ADD"),
+        skip: this._translateService.instant("APP.APP_MENU.APPIMAGE.SKIP"),
+      },
       editLabel: result[editKey],
       viewLabel: result[viewKey],
       zoomInLabel: result[zoomInKey],
