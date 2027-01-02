@@ -14,11 +14,14 @@ import { CUSTOM_ELEMENTS_SCHEMA } from "@angular/core";
 import { BrowserAnimationsModule } from "@angular/platform-browser/animations";
 import { AddonScanError, AddonSyncError } from "../../errors";
 import { WarcraftInstallationService } from "../../services/warcraft/warcraft-installation.service";
+import { AddonMaintenanceApiService } from "../../services/api/addon-maintenance-api.service";
 import { DialogFactory } from "../../services/dialog/dialog.factory";
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { GalleryModule } from "ng-gallery";
 import { LightboxModule } from "ng-gallery/lightbox";
 import { MatModule } from "../../modules/mat-module";
+
+const flush = () => new Promise((resolve) => setTimeout(resolve));
 
 describe("HomeComponent", () => {
   let electronService: ElectronService;
@@ -27,8 +30,16 @@ describe("HomeComponent", () => {
   let addonService: AddonService;
   let warcraftInstallationService: WarcraftInstallationService;
   let dialogFactory: DialogFactory;
+  let maintenanceApi: jasmine.SpyObj<AddonMaintenanceApiService>;
 
   beforeEach(async () => {
+    maintenanceApi = jasmine.createSpyObj<AddonMaintenanceApiService>("AddonMaintenanceApiService", [
+      "needsMigration",
+      "runStartup",
+    ]);
+    maintenanceApi.needsMigration.and.resolveTo(false);
+    maintenanceApi.runStartup.and.resolveTo();
+
     dialogFactory = jasmine.createSpyObj("DialogFactory", [""], {});
 
     warcraftInstallationService = jasmine.createSpyObj("WarcraftInstallationService", [""], {
@@ -87,6 +98,7 @@ describe("HomeComponent", () => {
             { provide: AddonService, useValue: addonService },
             { provide: WowUpService, useValue: wowUpService },
             { provide: DialogFactory, useValue: dialogFactory },
+            { provide: AddonMaintenanceApiService, useValue: maintenanceApi },
             { provide: WarcraftInstallationService, useValue: warcraftInstallationService },
           ],
         },
@@ -97,5 +109,47 @@ describe("HomeComponent", () => {
   it("should create", () => {
     const fixture = TestBed.createComponent(HomeComponent);
     expect(fixture.componentInstance).toBeTruthy();
+  });
+
+  // The pages themselves aren't rendered here, so this calls the hook instead of detecting changes
+  describe("upkeep of the saved addons", () => {
+    it("should open the pages once main is done", async () => {
+      let finish: () => void = () => undefined;
+      maintenanceApi.runStartup.and.returnValue(new Promise((resolve) => (finish = resolve)));
+      const component = TestBed.createComponent(HomeComponent).componentInstance;
+
+      component.ngAfterViewInit();
+      await flush();
+      expect(component.appReady).toBeFalse();
+      expect(component.preloadSpinnerKey).toBe("COMMON.PROGRESS_SPINNER.LOADING");
+
+      finish();
+      await flush();
+      expect(component.appReady).toBeTrue();
+      component.ngOnDestroy();
+    });
+
+    it("should say so when main is going to migrate", async () => {
+      maintenanceApi.needsMigration.and.resolveTo(true);
+      maintenanceApi.runStartup.and.returnValue(new Promise(() => undefined));
+      const component = TestBed.createComponent(HomeComponent).componentInstance;
+
+      component.ngAfterViewInit();
+      await flush();
+
+      expect(component.preloadSpinnerKey).toBe("PAGES.HOME.MIGRATING_ADDONS");
+      component.ngOnDestroy();
+    });
+
+    it("should open the pages when the upkeep fails", async () => {
+      maintenanceApi.runStartup.and.rejectWith(new Error("gone"));
+      const component = TestBed.createComponent(HomeComponent).componentInstance;
+
+      component.ngAfterViewInit();
+      await flush();
+
+      expect(component.appReady).toBeTrue();
+      component.ngOnDestroy();
+    });
   });
 });

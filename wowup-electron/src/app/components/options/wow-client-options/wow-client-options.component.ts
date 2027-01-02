@@ -186,17 +186,10 @@ export class WowClientOptionsComponent implements OnInit, OnDestroy {
 
     this.isBusy = true;
     try {
-      // const saveAutoUpdate = this.installationModel.defaultAutoUpdate !== this.installation.defaultAutoUpdate;
-
       this.installation = { ...this.installationModel };
       if (this.installation) {
         await this._warcraftInstallationService.updateWowInstallation(this.installation);
       }
-
-      // if (saveAutoUpdate) {
-      //   await this._addonService.setInstallationAutoUpdate(this.installation);
-      //   this._sessionService.notifyAddonsChanged();
-      // }
     } catch (e) {
       console.error(e);
     } finally {

@@ -1,7 +1,7 @@
 import * as _ from "lodash";
 
-import { BehaviorSubject, firstValueFrom, forkJoin, from, Observable, of, Subject } from "rxjs";
-import { catchError, filter, first, map, switchMap } from "rxjs/operators";
+import { BehaviorSubject, forkJoin, from, Observable, Subject } from "rxjs";
+import { distinctUntilChanged, map } from "rxjs/operators";
 import { v4 as uuidv4 } from "uuid";
 
 import { Injectable } from "@angular/core";
@@ -9,8 +9,6 @@ import { Injectable } from "@angular/core";
 import {
   ADDON_PROVIDER_CURSEFORGE,
   ADDON_PROVIDER_HUB,
-  ADDON_PROVIDER_HUB_LEGACY,
-  ERROR_ADDON_ALREADY_INSTALLED,
   USER_ACTION_ADDON_INSTALL,
   USER_ACTION_ADDON_PROTOCOL_SEARCH,
   USER_ACTION_ADDON_SEARCH,
@@ -20,25 +18,24 @@ import {
 import { AddonScanError, AddonSyncError, GenericProviderError } from "../../errors";
 
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
-import { AddonVersionMismatch, AutoUpdateResult } from "../../models/wowup/addon-version-mismatch";
 
-import * as AddonUtils from "../../utils/addon.utils";
 import { getEnumName, WowInstallation } from "wowup-lib-core";
 import * as SearchResults from "../../utils/search-result.utils";
 
 import { AnalyticsService } from "../analytics/analytics.service";
 
-import { AddonStorageService } from "../storage/addon-storage.service";
 import { WarcraftInstallationService } from "../warcraft/warcraft-installation.service";
 import { WarcraftService } from "../warcraft/warcraft.service";
-import { WowUpService } from "../wowup/wowup.service";
 import { AddonProviderFactory } from "./addon.provider.factory";
+import { AddonApiService } from "../api/addon-api.service";
 import { AddonSyncApiService } from "../api/addon-sync-api.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
-import { containsOwnExternalId, setExternalIds } from "../../../common/addons/addon-rules";
+import { AddonUpdateApiService } from "../api/addon-update-api.service";
 import { createAddon, getRequiredDependencies } from "../../../common/addons/create-addon";
 import { AddonDependencyDetail } from "../../../common/models/addon-install";
 import { AddonScanEvent, AddonSyncEvent } from "../../../common/models/addon-scan";
+import { AddonSettings } from "../../../common/models/addon-settings";
+import { AddonUpdateCounts, AddonVersionMismatch, AutoUpdateResult } from "../../../common/models/addon-update";
 import { reviveProviderError } from "../../addon-providers/remote-addon-provider";
 import {
   Addon,
@@ -75,18 +72,10 @@ export interface ScanUpdate {
   currentCount?: number;
 }
 
-export type AddonActionType = "scan" | "sync";
-export interface AddonActionEvent {
-  type: AddonActionType;
-  addon?: Addon;
-}
-
 @Injectable({
   providedIn: "root",
 })
 export class AddonService {
-  private readonly _addonActionSrc = new Subject<AddonActionEvent>();
-
   private readonly _addonRemovedSrc = new Subject<string>();
   private readonly _scanUpdateSrc = new BehaviorSubject<ScanUpdate>({ type: ScanUpdateType.Unknown });
 
@@ -94,11 +83,11 @@ export class AddonService {
   private readonly _scanErrorSrc = new Subject<AddonScanError>();
   private readonly _searchErrorSrc = new Subject<GenericProviderError>();
 
-  private readonly _anyUpdatesAvailableSrc = new BehaviorSubject<boolean>(false);
+  private readonly _updateCountsSrc = new BehaviorSubject<AddonUpdateCounts>({ total: 0, byInstallation: {} });
   private readonly _addonProviderChangeSrc = new Subject<AddonProvider>();
   private readonly _syncingSrc = new BehaviorSubject<boolean>(false);
+  private _hasSyncEvent = false;
 
-  public readonly addonAction$ = this._addonActionSrc.asObservable();
   public readonly addonInstalled$ = this._addonInstallService.addonInstalled$;
   public readonly addonRemoved$ = this._addonRemovedSrc.asObservable();
   public readonly scanUpdate$ = this._scanUpdateSrc.asObservable();
@@ -106,7 +95,12 @@ export class AddonService {
   public readonly syncError$ = this._syncErrorSrc.asObservable();
   public readonly scanError$ = this._scanErrorSrc.asObservable();
   public readonly searchError$ = this._searchErrorSrc.asObservable();
-  public readonly anyUpdatesAvailable$ = this._anyUpdatesAvailableSrc.asObservable();
+  /** How many addons have an update. Main sends these whenever they change, zero until the first arrive. */
+  public readonly updateCounts$ = this._updateCountsSrc.asObservable();
+  public readonly anyUpdatesAvailable$ = this.updateCounts$.pipe(
+    map((counts) => counts.total > 0),
+    distinctUntilChanged(),
+  );
   public readonly addonProviderChange$ = this._addonProviderChangeSrc.asObservable();
   public readonly syncing$ = this._syncingSrc.asObservable();
   public readonly dependencyInstall$ = this._addonInstallService.dependencyInstall$;
@@ -114,66 +108,27 @@ export class AddonService {
   public readonly installing$ = this._addonInstallService.installing$;
 
   public constructor(
-    private _addonStorage: AddonStorageService,
+    private _addonApiService: AddonApiService,
     private _addonInstallService: AddonInstallService,
     private _analyticsService: AnalyticsService,
     private _warcraftService: WarcraftService,
-    private _wowUpService: WowUpService,
     private _warcraftInstallationService: WarcraftInstallationService,
     private _addonProviderService: AddonProviderFactory,
     private _addonSyncApiService: AddonSyncApiService,
     private _addonInstallApiService: AddonInstallApiService,
+    private _addonUpdateApiService: AddonUpdateApiService,
   ) {
     // Main runs the scans and reports each one here, once however many callers share it
     this._addonSyncApiService.onScanEvent(this.onScanEvent);
     // Likewise each sync's failures
     this._addonSyncApiService.onSyncEvent(this.onSyncEvent);
 
-    this.addonInstalled$.subscribe(() => {
-      from(this.areAnyAddonsAvailableForUpdate())
-        .pipe(first())
-        .subscribe((updatesAvailable) => {
-          this._anyUpdatesAvailableSrc.next(updatesAvailable);
-        });
-    });
+    // Addons main dropped without being asked for each one: replaced by another provider's, or their client is gone
+    this._addonInstallApiService.onAddonsRemoved(this.onAddonsRemoved);
 
-    this.addonRemoved$
-      .pipe(switchMap(() => from(this.areAnyAddonsAvailableForUpdate())))
-      .subscribe((updatesAvailable) => {
-        this._anyUpdatesAvailableSrc.next(updatesAvailable);
-      });
-
-    this.scanUpdate$
-      .pipe(switchMap(() => from(this.areAnyAddonsAvailableForUpdate())))
-      .subscribe((updatesAvailable) => {
-        this._anyUpdatesAvailableSrc.next(updatesAvailable);
-      });
-
-    // Attempt to remove addons for clients that were lost
-    this._warcraftInstallationService.wowInstallations$
-      .pipe(
-        filter((installations) => installations.length > 0),
-        switchMap((clientTypes) => from(this.reconcileOrphanAddons(clientTypes))),
-        catchError((e) => {
-          console.error(`reconcileOrphanAddons failed`, e);
-          return of(undefined);
-        }),
-      )
-      .subscribe();
-
-    // When legacy installation setup is complete, migrate the addons
-    this._warcraftInstallationService.legacyInstallationSrc$
-      .pipe(
-        first(),
-        switchMap((installations) => from(this.handleLegacyInstallations(installations))),
-      )
-      .subscribe(() => console.log(`Legacy installation addons finished`));
-
-    from(this.areAnyAddonsAvailableForUpdate())
-      .pipe(first())
-      .subscribe((updatesAvailable) => {
-        this._anyUpdatesAvailableSrc.next(updatesAvailable);
-      });
+    this._addonUpdateApiService.onUpdateCounts((counts) => this._updateCountsSrc.next(counts));
+    this.loadUpdateCounts().catch((e) => console.error("Failed to get the update counts", e));
+    this.loadSyncStatus().catch((e) => console.error("Failed to get the sync status", e));
   }
 
   public isInstalling(addonId?: string): boolean {
@@ -187,35 +142,6 @@ export class AddonService {
 
   public getInstallStatus(addonId: string): AddonUpdateEvent | undefined {
     return this._addonInstallService.getInstallStatus(addonId);
-  }
-
-  public async hasUpdatesAvailable(installation: WowInstallation): Promise<boolean> {
-    const addons = await this.getAddons(installation);
-    return addons.some((addon) => AddonUtils.needsUpdate(addon));
-  }
-
-  private async handleLegacyInstallations(installations: WowInstallation[]): Promise<void> {
-    if (installations.length === 0) {
-      console.debug(`No legacy installations to migrate`);
-      return;
-    }
-
-    const allAddons = await this._addonStorage.getAll();
-
-    for (const addon of allAddons) {
-      // Legacy addons will not have an installationId
-      if (addon.installationId) {
-        continue;
-      }
-
-      const installation = installations.find((inst) => inst.clientType === addon.clientType);
-      if (!installation) {
-        continue;
-      }
-
-      addon.installationId = installation.id;
-      await this.saveAddon(addon);
-    }
   }
 
   public addonMatchesSearchResult(addon1: Addon, addon2: AddonSearchResult): boolean {
@@ -310,12 +236,12 @@ export class AddonService {
     }
   }
 
-  public async saveAddon(addon: Addon | undefined): Promise<void> {
-    if (!addon) {
-      throw new Error("Invalid addon");
-    }
-
-    await this._addonStorage.setAsync(addon.id, addon);
+  /**
+   * Change only these settings of the saved addons.
+   * @returns the addons as saved, without any that are no longer saved
+   */
+  public updateAddonSettings(addonIds: string[], settings: Partial<AddonSettings>): Promise<Addon[]> {
+    return this._addonApiService.updateSettings(addonIds, settings);
   }
 
   public async search(query: string, installation: WowInstallation): Promise<AddonSearchResult[]> {
@@ -392,10 +318,6 @@ export class AddonService {
     return getRequiredDependencies(addon);
   }
 
-  public getAllAddonsAvailableForUpdate(wowInstallation?: WowInstallation): Promise<Addon[]> {
-    return this._addonStorage.getAvailableForUpdate(wowInstallation?.id);
-  }
-
   /** The name of each dependency and whether it is already installed, in the order given */
   public getDependencyDetails(
     dependencies: AddonDependency[],
@@ -409,62 +331,68 @@ export class AddonService {
     });
   }
 
+  /**
+   * Main syncs every client and updates the addons set to update on their own, sharing a run already
+   * going. Each install shows up like any other, this resolves once the last one is done.
+   */
   public async processAutoUpdates(): Promise<AutoUpdateResult> {
-    const autoUpdateAddons = await this.getAutoUpdateEnabledAddons();
-    const addonsWithUpdates = autoUpdateAddons.filter((addon) => AddonUtils.needsUpdate(addon));
-
-    // An installation can be patched since the last check, so look at what it runs now
-    const mismatches = await this.findGameVersionMismatches(addonsWithUpdates, true);
-    const skipped = mismatches.map((mismatch) => mismatch.addon);
-
-    const tasks = addonsWithUpdates
-      .filter((addon) => !skipped.includes(addon))
-      .map((addon) => {
-        if (typeof addon.id !== "string") {
-          return Promise.resolve(undefined);
-        }
-        return this.updateAddon(addon)
-          .then(() => addon)
-          .catch((e) => console.error(e));
-      });
-
-    const results = await Promise.all(tasks);
-    return { updated: results.filter((res) => res !== undefined).map((res) => res as Addon), skipped };
+    const result = await this._addonUpdateApiService.runAutoUpdates();
+    await this.reloadGameVersions();
+    return result;
   }
 
   /**
-   * The addons whose update targets a newer game version than their installation runs. Fails open, an
-   * addon is only listed when both versions are known, see AddonUtils.isAddonCompatibleWithInstallation.
-   * @param refresh re-read the game versions from Battle.net first, for when the answer gates an install
+   * The addons whose update targets a newer game version than their installation runs right now, each
+   * with its installation. Fails open, see isAddonCompatibleWithInstallation.
    */
-  public async findGameVersionMismatches(addons: Addon[], refresh = false): Promise<AddonVersionMismatch[]> {
-    if (refresh) {
-      try {
-        await this._warcraftInstallationService.refreshGameVersions();
-      } catch (e) {
-        console.error("Failed to refresh game versions", e);
+  public async findGameVersionMismatches(addons: Addon[]): Promise<AddonVersionMismatch[]> {
+    const mismatches = await this._addonUpdateApiService.findGameVersionMismatches(addons);
+    await this.reloadGameVersions();
+
+    return mismatches.flatMap((mismatch) => {
+      // Main answers with copies, callers compare with the addons they passed in
+      const addon = addons.find((a) => a.id === mismatch.addon.id);
+      if (!addon) {
+        return [];
       }
-    }
-
-    const installations = await this._warcraftInstallationService.getWowInstallationsAsync();
-
-    const mismatches: AddonVersionMismatch[] = [];
-    for (const addon of addons) {
-      const installation = installations.find((inst) => inst.id === addon.installationId);
-      if (installation && !AddonUtils.isAddonCompatibleWithInstallation(addon.gameVersion, installation)) {
-        mismatches.push({ addon, installation });
-      }
-    }
-
-    return mismatches;
+      // Main has no translated name for it
+      const displayName = this._warcraftInstallationService.getWowInstallation(mismatch.installation.id)?.displayName;
+      return [
+        {
+          addon,
+          installation: { ...mismatch.installation, displayName: displayName ?? mismatch.installation.displayName },
+        },
+      ];
+    });
   }
 
-  public getAutoUpdateEnabledAddons(): Promise<Addon[]> {
-    return this._addonStorage.getAutoUpdateEnabled();
+  private async reloadGameVersions(): Promise<void> {
+    try {
+      await this._warcraftInstallationService.reloadGameVersions();
+    } catch (e) {
+      console.error("Failed to reload game versions", e);
+    }
+  }
+
+  /** What main sends from now on is newer than the answer, so that is only used when nothing was sent yet */
+  private async loadUpdateCounts(): Promise<void> {
+    const initial = this._updateCountsSrc.value;
+    const counts = await this._addonUpdateApiService.getUpdateCounts();
+    if (this._updateCountsSrc.value === initial) {
+      this._updateCountsSrc.next(counts);
+    }
+  }
+
+  /** A sync can have been started before the page was reloaded */
+  private async loadSyncStatus(): Promise<void> {
+    const isSyncing = await this._addonSyncApiService.isSyncing();
+    if (isSyncing && !this._hasSyncEvent) {
+      this._syncingSrc.next(true);
+    }
   }
 
   public getAllByExternalAddonId(externalAddonIds: string[]): Promise<Addon[]> {
-    return this._addonStorage.getByExternalIds(externalAddonIds);
+    return this._addonApiService.getByExternalIds(externalAddonIds);
   }
 
   public async hasAnyWithExternalAddonIds(externalAddonIds: string[]): Promise<boolean> {
@@ -521,8 +449,8 @@ export class AddonService {
     console.log(JSON.stringify(clientMap));
   }
 
-  public getAddonById(addonId: string): Promise<Addon> {
-    return this._addonStorage.get(addonId);
+  public getAddonById(addonId: string): Promise<Addon | undefined> {
+    return this._addonApiService.getById(addonId);
   }
 
   public async getAddonByUrl(url: URL, installation: WowInstallation): Promise<SearchByUrlResult | undefined> {
@@ -584,14 +512,18 @@ export class AddonService {
       removeDirectories,
     });
 
-    for (const removed of removedAddons) {
-      this._addonRemovedSrc.next(removed.id);
-      this.trackInstallAction("remove", removed);
-    }
+    this.onAddonsRemoved(removedAddons);
   }
 
+  private onAddonsRemoved = (addons: Addon[]): void => {
+    for (const addon of addons) {
+      this._addonRemovedSrc.next(addon.id);
+      this.trackInstallAction("remove", addon);
+    }
+  };
+
   public async getAllAddons(installation: WowInstallation): Promise<Addon[]> {
-    return await this._addonStorage.getAllForInstallationIdAsync(installation.id);
+    return await this._addonApiService.getAllForInstallation(installation.id);
   }
 
   /**
@@ -606,19 +538,7 @@ export class AddonService {
 
     console.debug(`[addon-service] rescanInstallation: ${installation.displayName}`);
     // Main queues it behind a scan already running, keeps the saved addons' settings and replaces them
-    const addons = await this.scanAddons(installation, true, joinRunning);
-
-    this._addonActionSrc.next({ type: "scan" });
-
-    return addons;
-  }
-
-  public async getProviderAddons(providerName: string): Promise<Addon[]> {
-    if (!providerName) {
-      return [];
-    }
-
-    return await this._addonStorage.getAllForProviderAsync(providerName);
+    return await this.scanAddons(installation, true, joinRunning);
   }
 
   public async getAddons(installation: WowInstallation, rescan = false): Promise<Addon[]> {
@@ -630,7 +550,7 @@ export class AddonService {
       return await this.rescanInstallation(installation);
     }
 
-    const addons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
+    const addons = await this._addonApiService.getAllForInstallation(installation.id);
     if (addons.length > 0) {
       return addons;
     }
@@ -654,26 +574,21 @@ export class AddonService {
 
   /**
    * Check every installed WoW client's addons for updates. Main runs the sync, sharing one already
-   * running, and reports each failure on its sync event (`onSyncEvent`).
+   * running, and reports its start, each failure and its end on its sync event (`onSyncEvent`).
    */
   public async syncAllClients(): Promise<void> {
     console.debug("syncAllClients");
-    this._syncingSrc.next(true);
-
     try {
       await this._addonSyncApiService.syncAll();
     } catch (e) {
       console.error(e);
-    } finally {
-      this._syncingSrc.next(false);
-      this._addonActionSrc.next({ type: "sync" });
     }
-
-    this._anyUpdatesAvailableSrc.next(await this.areAnyAddonsAvailableForUpdate());
   }
 
   private onSyncEvent = (event: AddonSyncEvent): void => {
     if (event.type !== "syncError") {
+      this._hasSyncEvent = true;
+      this._syncingSrc.next(event.type === "start");
       return;
     }
 
@@ -690,138 +605,6 @@ export class AddonService {
       }),
     );
   };
-
-  private async migrateLocalAddons(installation: WowInstallation): Promise<void> {
-    const existingAddons = await this.getAllAddons(installation);
-    if (!existingAddons.length) {
-      console.log(`[MigrateInstall] ${installation.displayName} no addons found`);
-      return;
-    }
-
-    const needsMigration = await this.anyNeedsMigration(existingAddons);
-    if (!needsMigration) {
-      console.log(`[MigrateInstall] ${installation.displayName} No addons needed to be migrated`);
-      return;
-    }
-
-    let migratedCt = 0;
-    for (const addon of existingAddons) {
-      const didMigrate = await this.migrateLocalAddon(addon);
-      if (didMigrate) {
-        migratedCt += 1;
-      }
-    }
-
-    console.log(`[MigrateInstall] Local addons complete: [${migratedCt}] ${installation.displayName}`);
-  }
-
-  public async migrateDeep(installation: WowInstallation): Promise<void> {
-    await this.migrateLocalAddons(installation);
-
-    console.log(`[MigrateInstall] ${installation.displayName}`);
-    const existingAddons = await this.getAllAddons(installation);
-    if (!existingAddons.length) {
-      console.log(`[MigrateInstall] ${installation.displayName} no addons found`);
-      return;
-    }
-
-    const needsMigration = await this.anyNeedsMigration(existingAddons);
-    if (!needsMigration) {
-      console.log(`[MigrateInstall] ${installation.displayName} No addons needed to be migrated`);
-      return;
-    }
-
-    const scannedAddons = await this.scanAddons(installation);
-    for (const addon of existingAddons) {
-      await this.migrateSyncAddon(addon, scannedAddons);
-    }
-  }
-
-  private async anyNeedsMigration(addons: Addon[]): Promise<boolean> {
-    for (const addon of addons) {
-      if (await this.needsMigration(addon)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private async needsMigration(addon: Addon): Promise<boolean> {
-    const migrationNeeded =
-      typeof addon.gameVersion === "string" ||
-      addon.providerName === ADDON_PROVIDER_HUB_LEGACY ||
-      typeof addon.autoUpdateNotificationsEnabled === "undefined" ||
-      !addon.installedFolderList ||
-      !addon.externalChannel;
-
-    // Checked last: the provider may be in main, so this one costs an ipc call
-    return migrationNeeded || (await this._addonProviderService.shouldMigrate(addon));
-  }
-
-  private async migrateLocalAddon(addon: Addon): Promise<boolean> {
-    let changed = false;
-    if (typeof addon.gameVersion === "string") {
-      console.log(`[MigrateAddon] '${addon.name}' Updating gameVersion array`);
-      addon.gameVersion = [addon.gameVersion];
-      changed = true;
-    }
-
-    if (typeof addon.autoUpdateNotificationsEnabled === "undefined") {
-      console.log(`[MigrateAddon] '${addon.name}' Updating autoUpdateNotificationsEnabled`);
-      addon.autoUpdateNotificationsEnabled = addon.autoUpdateEnabled;
-      changed = true;
-    }
-
-    if (addon.providerName === ADDON_PROVIDER_HUB_LEGACY) {
-      console.log(`[MigrateAddon] '${addon.name}' Updating legacy hub name`);
-      addon.providerName = ADDON_PROVIDER_HUB;
-      changed = true;
-    }
-
-    if (changed) {
-      await this.saveAddon(addon);
-    }
-
-    return changed;
-  }
-
-  private async migrateSyncAddon(addon: Addon, scannedAddons: Addon[]): Promise<void> {
-    const scannedAddon = scannedAddons.find(
-      (sa) => sa.externalId === addon.externalId && addon.providerName === sa.providerName,
-    );
-
-    if (!scannedAddon) {
-      console.log(`[MigrateAddon] '${addon.name}' No scanned addon found`);
-      return;
-    }
-
-    addon.installedExternalReleaseId = scannedAddon.externalLatestReleaseId;
-    addon.externalChannel = scannedAddon.externalChannel;
-
-    // Fill in any addons where this is missing
-    if (!addon.installedFolderList) {
-      addon.installedFolderList = scannedAddon.installedFolderList;
-    }
-
-    await this.saveAddon(addon);
-  }
-
-  public async setInstallationAutoUpdate(installation: WowInstallation): Promise<void> {
-    const addons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
-    if (addons.length === 0) {
-      console.log(`No addons were found to set auto update: ${installation.location}`);
-      return;
-    }
-
-    console.log(`Setting ${addons.length} addons to auto update: ${installation.defaultAutoUpdate.toString()}`);
-
-    for (const addon of addons) {
-      addon.autoUpdateEnabled = installation.defaultAutoUpdate;
-    }
-
-    await this._addonStorage.saveAll(addons);
-    console.log(`Auto update set complete`);
-  }
 
   /**
    * Read the installation's addons off disk; main lists, fingerprints and matches them
@@ -861,60 +644,16 @@ export class AddonService {
     }
   };
 
-  public async setProvider(
-    addon: Addon | undefined,
-    externalId: string,
-    providerName: string,
-    installation: WowInstallation,
-  ): Promise<void> {
-    if (addon === undefined) {
+  /**
+   * Replace the addon with the same one from another provider. Main keeps the old one when that fails,
+   * and reports it removed (`onAddonsRemoved`) when it doesn't.
+   */
+  public async setProvider(addon: Addon | undefined, externalId: string, providerName: string): Promise<void> {
+    if (addon?.id === undefined) {
       throw new Error("Invalid addon");
     }
 
-    const provider = this._addonProviderService.getProvider(providerName);
-    if (!provider) {
-      throw new Error(`Provider not found: ${providerName}`);
-    }
-
-    const isInstalled = await this.isInstalled(externalId, providerName, installation);
-    if (isInstalled) {
-      throw new Error(ERROR_ADDON_ALREADY_INSTALLED);
-    }
-
-    const externalAddon = await firstValueFrom(this.getAddon(externalId, providerName, installation));
-    if (!externalAddon) {
-      throw new Error(`External addon not found: ${providerName}|${externalId}`);
-    }
-
-    await this._addonInstallService.install({
-      addon: externalAddon,
-      originalAddon: addon,
-      installType: "install",
-      saveFirst: true,
-    });
-    await this.removeAddon(addon, false, false);
-  }
-
-  public async reconcileOrphanAddons(installations: WowInstallation[]): Promise<void> {
-    const addons = await this._addonStorage.getAll();
-
-    for (const addon of addons) {
-      if (!addon.installationId) {
-        console.debug(
-          `Removing detached legacy addon [${getEnumName(WowClientType, addon.clientType)}]: ${addon.name}`,
-        );
-        await this.removeAddon(addon, false, false);
-        continue;
-      }
-
-      const installation = installations.find((installation) => installation.id === addon.installationId);
-      if (installation) {
-        continue;
-      }
-
-      console.debug(`Removing orphaned addon [${getEnumName(WowClientType, addon.clientType)}]: ${addon.name}`);
-      await this.removeAddon(addon, false, false);
-    }
+    await this._addonInstallApiService.setProvider({ addonId: addon.id, externalId, providerName });
   }
 
   public getFeaturedAddons(installation: WowInstallation): Observable<AddonSearchResult[]> {
@@ -940,7 +679,7 @@ export class AddonService {
     providerName: string,
     installationId: string,
   ): Promise<Addon | undefined> {
-    return await this._addonStorage.getByExternalIdAsync(externalId, providerName, installationId);
+    return await this._addonApiService.getByExternalId(externalId, providerName, installationId);
   }
 
   public async isInstalled(externalId: string, providerName: string, installation: WowInstallation): Promise<boolean> {
@@ -958,50 +697,6 @@ export class AddonService {
     this._addonProviderChangeSrc.next(provider);
   }
 
-  public async backfillAddons(): Promise<void> {
-    const installations = await this._warcraftInstallationService.getWowInstallationsAsync();
-
-    for (const installation of installations) {
-      const addons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
-      for (const addon of addons) {
-        await this.backfillAddon(addon);
-        await this.backfillAddonInstalledFolderList(addon);
-      }
-    }
-  }
-
-  private async backfillAddonInstalledFolderList(addon: Addon): Promise<void> {
-    if (addon.installedFolderList) {
-      return;
-    }
-
-    addon.installedFolderList = addon.installedFolders?.split(",") ?? [];
-    await this.saveAddon(addon);
-  }
-
-  public async backfillAddon(addon: Addon): Promise<void> {
-    if (addon.externalIds && containsOwnExternalId(addon)) {
-      return;
-    }
-
-    try {
-      const tocFiles = await this._warcraftService.getAddonTocs(
-        addon.installationId ?? "",
-        addon.installedFolderList ?? [],
-      );
-      const orderedTocFiles = _.orderBy(tocFiles, ["wowInterfaceId", "loadOnDemand"], ["desc", "asc"]);
-      const primaryToc = _.first(orderedTocFiles);
-      if (!primaryToc) {
-        throw new Error("Could not find primary toc");
-      }
-
-      setExternalIds(addon, primaryToc, new Set(this._addonProviderService.getProviderNames()));
-      await this.saveAddon(addon);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
   private trackInstallAction(installType: InstallType, addon: Addon) {
     this._analyticsService.trackAction(USER_ACTION_ADDON_INSTALL, {
       clientType: getEnumName(WowClientType, addon.clientType),
@@ -1010,10 +705,5 @@ export class AddonService {
       addonId: addon.externalId,
       installType,
     });
-  }
-
-  private async areAnyAddonsAvailableForUpdate(): Promise<boolean> {
-    const addons = await this.getAllAddonsAvailableForUpdate();
-    return addons.length > 0;
   }
 }

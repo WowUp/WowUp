@@ -9,7 +9,7 @@ import {
   GameVersionMismatchDialogComponent,
   GameVersionMismatchDialogData,
 } from "../../components/addons/game-version-mismatch-dialog/game-version-mismatch-dialog.component";
-import { AddonVersionMismatch } from "../../models/wowup/addon-version-mismatch";
+import { AddonVersionMismatch } from "../../../common/models/addon-update";
 import { DialogFactory } from "../dialog/dialog.factory";
 import { WarcraftInstallationService } from "../warcraft/warcraft-installation.service";
 import { AddonService } from "./addon.service";
@@ -80,12 +80,12 @@ describe("UpdateCompatibilityService", () => {
     expect(dialogFactory.getDialog).not.toHaveBeenCalled();
   });
 
-  it("re-reads the installed game versions before deciding", async () => {
+  it("asks about exactly the addons it was given", async () => {
     const addons = [createAddon("a", retail, ["12.1.5"])];
 
     await service.confirmUpdates(addons);
 
-    expect(addonService.findGameVersionMismatches).toHaveBeenCalledWith(addons, true);
+    expect(addonService.findGameVersionMismatches).toHaveBeenCalledOnceWith(addons);
   });
 
   describe("with an addon that needs a newer game version", () => {

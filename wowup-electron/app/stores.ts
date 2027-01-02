@@ -2,9 +2,7 @@ import { ipcMain, IpcMainInvokeEvent } from "electron";
 import Store = require("electron-store");
 import {
   ADDON_STORE_NAME,
-  IPC_STORE_GET_ALL,
   IPC_STORE_GET_OBJECT,
-  IPC_STORE_REMOVE_OBJECT,
   IPC_STORE_SET_OBJECT,
   PREFERENCE_STORE_NAME,
   SENSITIVE_STORE_NAME,
@@ -14,11 +12,19 @@ const addonStore = new Store({ name: ADDON_STORE_NAME });
 const preferenceStore = new Store({ name: PREFERENCE_STORE_NAME });
 const sensitiveStore = new Store({ name: SENSITIVE_STORE_NAME });
 
-const stores: { [storeName: string]: Store } = {
-  [ADDON_STORE_NAME]: addonStore,
-  [PREFERENCE_STORE_NAME]: preferenceStore,
-  [SENSITIVE_STORE_NAME]: sensitiveStore,
-};
+/** The stores the page reads and writes by key. Not the addons, which it reaches only through `AddonController`. */
+const pageStores = new Map<string, Store>([
+  [PREFERENCE_STORE_NAME, preferenceStore],
+  [SENSITIVE_STORE_NAME, sensitiveStore],
+]);
+
+function getPageStore(storeName: string): Store {
+  const store = pageStores.get(storeName);
+  if (!store) {
+    throw new Error(`Store not available: ${storeName}`);
+  }
+  return store;
+}
 
 export function getPreferenceStore(): Store {
   return preferenceStore;
@@ -35,39 +41,19 @@ export function getAddonStore(): Store {
 
 export function initializeStoreIpcHandlers(): void {
   // Return the store value for a specific key
-  ipcMain.handle(IPC_STORE_GET_ALL, (evt: IpcMainInvokeEvent, storeName: string): any[] => {
-    const store = stores[storeName];
-
-    const items: any[] = [];
-    for (const result of store) {
-      const item = result[1];
-      items.push(item as any);
-    }
-
-    return items;
-  });
-
-  // Return the store value for a specific key
-  ipcMain.handle(IPC_STORE_GET_OBJECT, (evt: IpcMainInvokeEvent, storeName: string, key: string): any => {
-    const store = stores[storeName];
-    return store ? store.get(key, undefined) : undefined;
-  });
+  ipcMain.handle(IPC_STORE_GET_OBJECT, (evt: IpcMainInvokeEvent, storeName: string, key: string): any =>
+    getPageStore(storeName).get(key, undefined),
+  );
 
   // Set the store value for a specific key
   ipcMain.handle(IPC_STORE_SET_OBJECT, (evt: IpcMainInvokeEvent, storeName: string, key: string, value: any): void => {
-    const store = stores[storeName];
+    const store = getPageStore(storeName);
 
     let storedVal = value.toString();
     if (typeof value === "object" || Array.isArray(value)) {
       storedVal = value;
     }
 
-    store?.set(key, storedVal);
-  });
-
-  // Remove the store value for a specific key
-  ipcMain.handle(IPC_STORE_REMOVE_OBJECT, (evt: IpcMainInvokeEvent, storeName: string, key: string): void => {
-    const store = stores[storeName];
-    store?.delete(key);
+    store.set(key, storedVal);
   });
 }

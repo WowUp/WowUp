@@ -4,7 +4,6 @@ import {
   IPC_WARCRAFT_INSTALLATIONS_ADD,
   IPC_WARCRAFT_INSTALLATIONS_GET_ALL,
   IPC_WARCRAFT_INSTALLATIONS_IMPORT,
-  IPC_WARCRAFT_INSTALLATIONS_REFRESH_GAME_VERSIONS,
   IPC_WARCRAFT_INSTALLATIONS_REMOVE,
   IPC_WARCRAFT_INSTALLATIONS_REORDER,
   IPC_WARCRAFT_INSTALLATIONS_SET_ALL,
@@ -53,10 +52,6 @@ export class WarcraftInstallationApiService {
   /** Add the clients Battle.net installed that aren't stored yet, and refresh every game version */
   public importInstalled(): Promise<WowInstallation[]> {
     return this._electronService.invoke(IPC_WARCRAFT_INSTALLATIONS_IMPORT);
-  }
-
-  public refreshGameVersions(): Promise<WowInstallation[]> {
-    return this._electronService.invoke(IPC_WARCRAFT_INSTALLATIONS_REFRESH_GAME_VERSIONS);
   }
 
   public showFolder(installationId: string): Promise<void> {

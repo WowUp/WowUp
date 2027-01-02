@@ -105,7 +105,7 @@ describe("RemoteAddonProvider", () => {
   it("should refuse the synchronous checks it can't answer", () => {
     expect(() => provider.isValidAddonUri()).toThrowError(/AddonProviderFactory/);
     expect(() => provider.isValidProtocol()).toThrowError(/AddonProviderFactory/);
-    expect(() => provider.shouldMigrate()).toThrowError(/AddonProviderFactory/);
+    expect(() => provider.shouldMigrate()).toThrowError(/in main/);
   });
 });
 
@@ -176,7 +176,7 @@ describe("AddonProviderFactory", () => {
   });
 
   it("should build a stand-in for each provider main has, in the same order", () => {
-    expect(factory.getProviderNames()).toEqual(["Zip", "Wago", "GitHub"]);
+    expect(factory.getAddonProviderStates().map((state) => state.providerName)).toEqual(["Zip", "Wago", "GitHub"]);
     expect(factory.getProvider("GitHub")).toBeInstanceOf(RemoteAddonProvider);
   });
 
@@ -207,16 +207,5 @@ describe("AddonProviderFactory", () => {
     const provider = await factory.getAddonProviderForProtocol("wago-app://addons/abc");
 
     expect(provider?.name).toBe("GitHub");
-  });
-
-  it("should ask main whether its provider wants an addon migrated", async () => {
-    api.call.and.resolveTo({ ok: true, value: true });
-
-    expect(await factory.shouldMigrate({ providerName: "Zip" } as Addon)).toBeTrue();
-    expect(api.call.calls.mostRecent().args[0]).toEqual({
-      providerName: "Zip",
-      method: "shouldMigrate",
-      args: [{ providerName: "Zip" }],
-    });
   });
 });

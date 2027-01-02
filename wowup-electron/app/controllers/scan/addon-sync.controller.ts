@@ -1,6 +1,11 @@
 import * as log from "electron-log/main";
 
-import { IPC_ADDON_SCAN, IPC_ADDON_SCAN_PREPARE, IPC_ADDON_SYNC_ALL } from "../../../src/common/constants";
+import {
+  IPC_ADDON_SCAN,
+  IPC_ADDON_SCAN_PREPARE,
+  IPC_ADDON_SYNC_ALL,
+  IPC_ADDON_SYNC_STATUS,
+} from "../../../src/common/constants";
 import { PrepareAddonScanRequest, ScanAddonsRequest } from "../../../src/common/models/addon-scan";
 import { AddonSyncService } from "../../services/addons/addon-sync.service";
 import { ipcHandle, IpcController } from "../ipc-controller";
@@ -26,6 +31,7 @@ export class AddonSyncController implements IpcController {
     ipcHandle(IPC_ADDON_SCAN, (_evt, request: ScanAddonsRequest) => this.scan(request));
     // Progress and failures go out on IPC_ADDON_SYNC_EVENT; this resolves once the sync is done
     ipcHandle(IPC_ADDON_SYNC_ALL, () => this.syncAll());
+    ipcHandle(IPC_ADDON_SYNC_STATUS, () => this._syncService.isSyncing);
   }
 
   private async syncAll() {

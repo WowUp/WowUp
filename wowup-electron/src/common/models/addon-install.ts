@@ -95,6 +95,15 @@ export interface RemovedAddons {
   removedAddons: Addon[];
 }
 
+/** Swap an installed addon for the same one from another provider */
+export interface SetAddonProviderRequest {
+  /** The addon to replace */
+  addonId: string;
+  /** Its id with the new provider */
+  externalId: string;
+  providerName: string;
+}
+
 /** Add one provider id to a saved addon's external ids */
 export interface AddExternalIdRequest {
   addonId: string;

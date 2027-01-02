@@ -14,15 +14,16 @@ import {
 
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { AnalyticsService } from "../analytics/analytics.service";
-import { AddonStorageService } from "../storage/addon-storage.service";
 import { WarcraftInstallationService } from "../warcraft/warcraft-installation.service";
 import { WarcraftService } from "../warcraft/warcraft.service";
-import { WowUpService } from "../wowup/wowup.service";
+import { AddonApiService } from "../api/addon-api.service";
 import { AddonSyncApiService } from "../api/addon-sync-api.service";
 import { AddonInstallApiService } from "../api/addon-install-api.service";
+import { AddonUpdateApiService } from "../api/addon-update-api.service";
 import { AddonScanError, AddonSyncError } from "../../errors";
 import { AddonScanEvent, AddonSyncEvent } from "../../../common/models/addon-scan";
 import { QueueInstallRequest } from "../../../common/models/addon-install";
+import { AddonUpdateCounts } from "../../../common/models/addon-update";
 import { AddonInstallService } from "./addon-install.service";
 import { AddonService, DependencyInstallEvent, ScanUpdate, ScanUpdateType } from "./addon.service";
 import { AddonProviderFactory } from "./addon.provider.factory";
@@ -31,20 +32,22 @@ describe("AddonService", () => {
   let installation: WowInstallation;
   let provider: jasmine.SpyObj<AddonProvider>;
 
-  let addonStorage: jasmine.SpyObj<AddonStorageService>;
+  let addonApi: jasmine.SpyObj<AddonApiService>;
   let addonInstallService: jasmine.SpyObj<AddonInstallService>;
   let analyticsService: jasmine.SpyObj<AnalyticsService>;
   let warcraftService: jasmine.SpyObj<WarcraftService>;
   let warcraftInstallationService: jasmine.SpyObj<WarcraftInstallationService>;
   let addonProviderFactory: jasmine.SpyObj<AddonProviderFactory>;
-  let wowUpService: jasmine.SpyObj<WowUpService>;
   let syncApi: jasmine.SpyObj<AddonSyncApiService>;
   /** What main's scan events reach, as the service subscribed to them */
   let scanEventListener: (event: AddonScanEvent) => void;
   let syncEventListener: (event: AddonSyncEvent) => void;
   let installApi: jasmine.SpyObj<AddonInstallApiService>;
+  let removedListener: (addons: Addon[]) => void;
+  let updateApi: jasmine.SpyObj<AddonUpdateApiService>;
+  let countsListener: (counts: AddonUpdateCounts) => void;
 
-  /** Addons saved to storage, as getAllForInstallationIdAsync returns them. */
+  /** Addons saved to storage, as getAllForInstallation returns them. */
   let installed: Addon[];
   /** Every install main was asked for, in order. */
   let requested: QueueInstallRequest[];
@@ -116,26 +119,16 @@ describe("AddonService", () => {
     });
     provider.isValidAddonId.and.returnValue(true);
 
-    addonStorage = jasmine.createSpyObj<AddonStorageService>("AddonStorageService", [
-      "setAsync",
-      "removeAsync",
-      "getByExternalIdAsync",
-      "getAvailableForUpdate",
-      "getAllForInstallationIdAsync",
-      "getAutoUpdateEnabled",
+    addonApi = jasmine.createSpyObj<AddonApiService>("AddonApiService", [
+      "updateSettings",
+      "getByExternalId",
+      "getAllForInstallation",
     ]);
-    addonStorage.getAutoUpdateEnabled.and.resolveTo([]);
     installed = [];
-    addonStorage.setAsync.and.callFake((_key, value) => {
-      installed = [...installed.filter((a) => a.id !== value.id), value];
-      return Promise.resolve();
-    });
-    addonStorage.getAllForInstallationIdAsync.and.callFake((id) =>
+    addonApi.getAllForInstallation.and.callFake((id) =>
       Promise.resolve(installed.filter((a) => a.installationId === id)),
     );
-    addonStorage.removeAsync.and.resolveTo();
-    addonStorage.getByExternalIdAsync.and.resolveTo(undefined);
-    addonStorage.getAvailableForUpdate.and.resolveTo([]);
+    addonApi.getByExternalId.and.resolveTo(undefined);
 
     requested = [];
     addonInstallService = jasmine.createSpyObj<AddonInstallService>("AddonInstallService", ["install"], {
@@ -151,36 +144,27 @@ describe("AddonService", () => {
 
     analyticsService = jasmine.createSpyObj<AnalyticsService>("AnalyticsService", ["trackAction"]);
 
-    warcraftService = jasmine.createSpyObj<WarcraftService>("WarcraftService", ["getAddonTocs"]);
-    warcraftService.getAddonTocs.and.resolveTo([]);
+    warcraftService = jasmine.createSpyObj<WarcraftService>("WarcraftService", ["showAddonFolder"]);
 
     warcraftInstallationService = jasmine.createSpyObj<WarcraftInstallationService>(
       "WarcraftInstallationService",
-      ["getWowInstallation", "getWowInstallationsAsync", "refreshGameVersions"],
+      ["getWowInstallation", "getWowInstallationsAsync", "reloadGameVersions"],
       {
         wowInstallations$: new Subject<WowInstallation[]>().asObservable(),
-        legacyInstallationSrc$: new Subject<WowInstallation[]>().asObservable(),
       },
     );
     warcraftInstallationService.getWowInstallation.and.callFake((id) =>
       id === installation.id ? installation : undefined,
     );
     warcraftInstallationService.getWowInstallationsAsync.and.callFake(() => Promise.resolve([installation]));
-    warcraftInstallationService.refreshGameVersions.and.callFake(() => Promise.resolve([installation]));
+    warcraftInstallationService.reloadGameVersions.and.callFake(() => Promise.resolve([installation]));
 
     addonProviderFactory = jasmine.createSpyObj<AddonProviderFactory>("AddonProviderFactory", [
       "getProvider",
       "getEnabledAddonProviders",
-      "getProviderNames",
-      "getNonRescanProviderNames",
     ]);
     addonProviderFactory.getProvider.and.callFake(((name: string) => (name === "Curse" ? provider : undefined)) as any);
     addonProviderFactory.getEnabledAddonProviders.and.returnValue([]);
-    addonProviderFactory.getProviderNames.and.returnValue(["Curse"]);
-    addonProviderFactory.getNonRescanProviderNames.and.returnValue(["GitHub"]);
-
-    wowUpService = jasmine.createSpyObj<WowUpService>("WowUpService", ["getUseSymlinkMode"]);
-    wowUpService.getUseSymlinkMode.and.resolveTo(false);
 
     syncApi = jasmine.createSpyObj<AddonSyncApiService>("AddonSyncApiService", [
       "prepareScan",
@@ -188,6 +172,7 @@ describe("AddonService", () => {
       "onScanEvent",
       "syncAll",
       "onSyncEvent",
+      "isSyncing",
     ]);
     syncApi.onScanEvent.and.callFake((listener) => {
       scanEventListener = listener;
@@ -198,27 +183,51 @@ describe("AddonService", () => {
       return () => undefined;
     });
     syncApi.syncAll.and.resolveTo();
+    syncApi.isSyncing.and.resolveTo(false);
     syncApi.prepareScan.and.resolveTo({ addonFolders: [] });
     syncApi.scan.and.resolveTo([]);
 
     installApi = jasmine.createSpyObj<AddonInstallApiService>("AddonInstallApiService", [
       "removeAddon",
       "getDependencyDetails",
+      "setProvider",
+      "onAddonsRemoved",
     ]);
+    installApi.setProvider.and.resolveTo();
+    installApi.onAddonsRemoved.and.callFake((listener) => {
+      removedListener = listener;
+      return () => undefined;
+    });
     installApi.removeAddon.and.callFake((request) => Promise.resolve({ removedAddons: [request.addon] }));
 
-    service = new AddonService(
-      addonStorage,
+    updateApi = jasmine.createSpyObj<AddonUpdateApiService>("AddonUpdateApiService", [
+      "runAutoUpdates",
+      "findGameVersionMismatches",
+      "getUpdateCounts",
+      "onUpdateCounts",
+    ]);
+    updateApi.getUpdateCounts.and.resolveTo({ total: 0, byInstallation: {} });
+    updateApi.onUpdateCounts.and.callFake((listener) => {
+      countsListener = listener;
+      return () => undefined;
+    });
+
+    service = createService();
+  });
+
+  function createService(): AddonService {
+    return new AddonService(
+      addonApi,
       addonInstallService,
       analyticsService,
       warcraftService,
-      wowUpService,
       warcraftInstallationService,
       addonProviderFactory,
       syncApi,
       installApi,
+      updateApi,
     );
-  });
+  }
 
   describe("getRequiredDependencies", () => {
     it("should return only required dependencies", () => {
@@ -248,7 +257,7 @@ describe("AddonService", () => {
       await service.installAddon(addon, onUpdate);
 
       expect(addonInstallService.install).toHaveBeenCalledOnceWith({ addon, installType: "install" }, onUpdate);
-      expect(addonStorage.setAsync).not.toHaveBeenCalled();
+      expect(addonApi.updateSettings).not.toHaveBeenCalled();
     });
 
     it("should ask main to update", async () => {
@@ -266,158 +275,122 @@ describe("AddonService", () => {
     });
   });
 
+  // Main decides what to update, see app/services/addons/addon-update.service.spec.ts
   describe("processAutoUpdates", () => {
-    function createPendingUpdate(overrides: Partial<Addon> = {}): Addon {
-      return createAddon({
-        autoUpdateEnabled: true,
-        installedVersion: "1.1.0",
-        latestVersion: "1.2.0",
-        gameVersion: ["12.1.5"],
-        ...overrides,
-      });
-    }
+    it("should return what main updated and pick up the game versions it read", async () => {
+      const result = { updated: [createAddon()], skipped: [] };
+      updateApi.runAutoUpdates.and.resolveTo(result);
 
-    beforeEach(() => {
-      installation.gameVersion = "12.1.5";
+      expect(await service.processAutoUpdates()).toBe(result);
+      expect(warcraftInstallationService.reloadGameVersions).toHaveBeenCalledTimes(1);
+      expect(syncApi.syncAll).not.toHaveBeenCalled();
     });
 
-    it("updates addons whose release the installation can run", async () => {
-      const addon = createPendingUpdate();
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
+    it("should still return the result when the game versions can't be loaded", async () => {
+      updateApi.runAutoUpdates.and.resolveTo({ updated: [], skipped: [] });
+      warcraftInstallationService.reloadGameVersions.and.rejectWith(new Error("gone"));
 
-      const result = await service.processAutoUpdates();
+      expect(await service.processAutoUpdates()).toEqual({ updated: [], skipped: [] });
+    });
+  });
 
-      expect(result.updated).toEqual([addon]);
-      expect(result.skipped).toEqual([]);
-      expect(requested.map((item) => item.addon)).toEqual([addon]);
+  describe("findGameVersionMismatches", () => {
+    it("should return the addons it was given, with the installation's translated name", async () => {
+      const addon = createAddon();
+      const fromMain = { ...installation, displayName: "{defaultName}", gameVersion: "12.1.5" };
+      updateApi.findGameVersionMismatches.and.resolveTo([{ addon: { ...addon }, installation: fromMain }]);
+
+      const mismatches = await service.findGameVersionMismatches([createAddon({ id: "other" }), addon]);
+
+      expect(mismatches.length).toBe(1);
+      expect(mismatches[0].addon).toBe(addon);
+      expect(mismatches[0].installation).toEqual({ ...fromMain, displayName: "Retail" });
+    });
+  });
+
+  describe("update counts", () => {
+    const none = { total: 0, byInstallation: {} };
+    const two = { total: 2, byInstallation: { "install-1": 2 } };
+
+    it("should start with the counts main has", async () => {
+      updateApi.getUpdateCounts.and.resolveTo(two);
+      service = createService();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const counts: AddonUpdateCounts[] = [];
+      service.updateCounts$.subscribe((value) => counts.push(value));
+      expect(counts).toEqual([two]);
     });
 
-    it("holds back an update that needs a newer game version than the installation runs", async () => {
-      const addon = createPendingUpdate({ gameVersion: ["12.1.7"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
+    it("should not put back an older answer after main sent newer counts", async () => {
+      updateApi.getUpdateCounts.and.resolveTo(none);
+      service = createService();
+      countsListener(two);
+      await Promise.resolve();
+      await Promise.resolve();
 
-      const result = await service.processAutoUpdates();
-
-      expect(result.updated).toEqual([]);
-      expect(result.skipped).toEqual([addon]);
-      expect(requested).toEqual([]);
+      const counts: AddonUpdateCounts[] = [];
+      service.updateCounts$.subscribe((value) => counts.push(value));
+      expect(counts).toEqual([two]);
     });
 
-    it("still updates the compatible addons in the same pass", async () => {
-      const tooNew = createPendingUpdate({ id: "too-new", externalId: "1", gameVersion: ["12.1.7"] });
-      const fine = createPendingUpdate({ id: "fine", externalId: "2", gameVersion: ["12.1.5"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([tooNew, fine]);
+    it("should tell whether there are any only when that changes", () => {
+      const available: boolean[] = [];
+      service.anyUpdatesAvailable$.subscribe((value) => available.push(value));
 
-      const result = await service.processAutoUpdates();
+      countsListener(two);
+      countsListener({ total: 1, byInstallation: { "install-1": 1 } });
+      countsListener(none);
 
-      expect(result.updated).toEqual([fine]);
-      expect(result.skipped).toEqual([tooNew]);
-    });
-
-    it("updates once the user ignored the mismatch for the current game version", async () => {
-      installation.ignoredCompatibilityVersion = "12.1.5";
-      const addon = createPendingUpdate({ gameVersion: ["12.1.7"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
-
-      const result = await service.processAutoUpdates();
-
-      expect(result.updated).toEqual([addon]);
-      expect(result.skipped).toEqual([]);
-    });
-
-    it("holds back again after the installation is patched to another game version", async () => {
-      installation.ignoredCompatibilityVersion = "12.1.5";
-      installation.gameVersion = "12.1.6";
-      const addon = createPendingUpdate({ gameVersion: ["12.1.7"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
-
-      const result = await service.processAutoUpdates();
-
-      expect(result.skipped).toEqual([addon]);
-    });
-
-    it("updates when the game version of the installation is unknown", async () => {
-      installation.gameVersion = undefined;
-      const addon = createPendingUpdate({ gameVersion: ["12.1.7"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
-
-      const result = await service.processAutoUpdates();
-
-      expect(result.updated).toEqual([addon]);
-    });
-
-    it("updates when the release does not say which game version it targets", async () => {
-      const addon = createPendingUpdate({ gameVersion: undefined });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
-
-      const result = await service.processAutoUpdates();
-
-      expect(result.updated).toEqual([addon]);
-    });
-
-    it("does not hold back updates on a PTR installation", async () => {
-      installation.clientType = WowClientType.RetailPtr;
-      const addon = createPendingUpdate({ gameVersion: ["12.1.7"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
-
-      const result = await service.processAutoUpdates();
-
-      expect(result.updated).toEqual([addon]);
-    });
-
-    it("reads the game versions again before deciding", async () => {
-      await service.processAutoUpdates();
-
-      expect(warcraftInstallationService.refreshGameVersions).toHaveBeenCalledTimes(1);
-    });
-
-    it("decides with the stored game version when it cannot be refreshed", async () => {
-      warcraftInstallationService.refreshGameVersions.and.rejectWith(new Error("no product.db"));
-      const addon = createPendingUpdate({ gameVersion: ["12.1.7"] });
-      addonStorage.getAutoUpdateEnabled.and.resolveTo([addon]);
-
-      const result = await service.processAutoUpdates();
-
-      expect(result.skipped).toEqual([addon]);
+      expect(available).toEqual([false, true, false]);
     });
   });
 
   // Main runs the sync, see app/services/addons/addon-sync.service.spec.ts
-  describe("syncAllClients", () => {
-    it("should ask main to sync and mark the service busy meanwhile", async () => {
-      const syncing: boolean[] = [];
-      service.syncing$.subscribe((value) => syncing.push(value));
-      const actions: string[] = [];
-      service.addonAction$.subscribe((action) => actions.push(action.type));
+  describe("syncing", () => {
+    function syncingValues(): boolean[] {
+      const values: boolean[] = [];
+      service.syncing$.subscribe((value) => values.push(value));
+      return values;
+    }
 
-      await service.syncAllClients();
+    it("should be busy from main's start event to its complete event, whoever asked for the sync", () => {
+      const syncing = syncingValues();
 
-      expect(syncApi.syncAll).toHaveBeenCalledTimes(1);
+      syncEventListener({ type: "start" });
+      syncEventListener({ type: "syncError", providerName: "Curse" });
+      expect(syncing).toEqual([false, true]);
+
+      syncEventListener({ type: "complete" });
       expect(syncing).toEqual([false, true, false]);
-      expect(actions).toEqual(["sync"]);
     });
 
-    it("should not throw when the sync fails, and still clear the busy state", async () => {
-      syncApi.syncAll.and.rejectWith(new Error("Addon providers are not initialized"));
-      const syncing: boolean[] = [];
-      service.syncing$.subscribe((value) => syncing.push(value));
+    it("should be busy when a sync was already running as the page loaded", async () => {
+      syncApi.isSyncing.and.resolveTo(true);
+      service = createService();
+      const syncing = syncingValues();
+      await Promise.resolve();
+      await Promise.resolve();
 
-      await service.syncAllClients();
+      expect(syncing).toEqual([false, true]);
+    });
+
+    it("should not stay busy when that sync ended before the answer came", async () => {
+      syncApi.isSyncing.and.resolveTo(true);
+      service = createService();
+      const syncing = syncingValues();
+      syncEventListener({ type: "complete" });
+      await Promise.resolve();
+      await Promise.resolve();
 
       expect(syncing[syncing.length - 1]).toBeFalse();
     });
 
-    it("should refresh whether any updates are available once the sync is done", async () => {
-      await service.syncAllClients();
-      const before = addonStorage.getAvailableForUpdate.calls.count();
-      addonStorage.getAvailableForUpdate.and.resolveTo([createAddon()]);
-      const available: boolean[] = [];
-      service.anyUpdatesAvailable$.subscribe((value) => available.push(value));
+    it("should not throw when the sync fails", async () => {
+      syncApi.syncAll.and.rejectWith(new Error("Addon providers are not initialized"));
 
-      await service.syncAllClients();
-
-      expect(addonStorage.getAvailableForUpdate.calls.count()).toBeGreaterThan(before);
-      expect(available[available.length - 1]).toBeTrue();
+      await expectAsync(service.syncAllClients()).toBeResolved();
     });
   });
 
@@ -582,12 +555,12 @@ describe("AddonService", () => {
     });
 
     it("should throw when the addon is already installed", async () => {
-      addonStorage.getByExternalIdAsync.and.resolveTo(createAddon());
+      addonApi.getByExternalId.and.resolveTo(createAddon());
 
       await expectAsync(service.installPotentialAddon(createSearchResult(), installation)).toBeRejectedWithError(
         "Addon already installed",
       );
-      expect(addonStorage.getByExternalIdAsync).toHaveBeenCalledWith("1001", "Curse", installation.id);
+      expect(addonApi.getByExternalId).toHaveBeenCalledWith("1001", "Curse", installation.id);
       expect(requested.length).toEqual(0);
     });
 
@@ -620,7 +593,7 @@ describe("AddonService", () => {
     });
 
     it("should throw when the addon is already installed", async () => {
-      addonStorage.getByExternalIdAsync.and.resolveTo(createAddon());
+      addonApi.getByExternalId.and.resolveTo(createAddon());
 
       await expectAsync(service.installBaseAddon("1001", "Curse", installation)).toBeRejectedWithError(
         "Addon already installed",
@@ -644,34 +617,38 @@ describe("AddonService", () => {
     });
   });
 
+  // Main looks the addon up and installs it, see app/services/addons/addon-provider-changer.spec.ts
   describe("setProvider", () => {
-    it("should save the new addon as it is queued, then forget the old one and leave its folders", async () => {
-      provider.getById.and.resolveTo(createSearchResult({ externalId: "9009" }));
-      const old = createAddon({ id: "old", providerName: "Wago" });
+    it("should ask main, naming the addon", async () => {
+      await service.setProvider(createAddon({ id: "old" }), "9009", "Curse");
 
-      await service.setProvider(old, "9009", "Curse", installation);
-
-      expect(requested.length).toEqual(1);
-      expect(requested[0].addon.externalId).toEqual("9009");
-      expect(requested[0]).toEqual(
-        jasmine.objectContaining({ originalAddon: old, installType: "install" as const, saveFirst: true }),
-      );
-      expect(installApi.removeAddon).toHaveBeenCalledOnceWith({
-        addon: old,
-        removeDependencies: false,
-        removeDirectories: false,
+      expect(installApi.setProvider).toHaveBeenCalledOnceWith({
+        addonId: "old",
+        externalId: "9009",
+        providerName: "Curse",
       });
-    });
-
-    it("should keep the old addon when the install fails", async () => {
-      provider.getById.and.resolveTo(createSearchResult({ externalId: "9009" }));
-      addonInstallService.install.and.rejectWith(new Error("bad zip"));
-
-      await expectAsync(
-        service.setProvider(createAddon({ id: "old" }), "9009", "Curse", installation),
-      ).toBeRejectedWithError("bad zip");
       expect(installApi.removeAddon).not.toHaveBeenCalled();
     });
+
+    it("should reject when main couldn't change it", async () => {
+      installApi.setProvider.and.rejectWith(new Error("bad zip"));
+
+      await expectAsync(service.setProvider(createAddon(), "9009", "Curse")).toBeRejectedWithError("bad zip");
+    });
+
+    it("should reject without an addon", async () => {
+      await expectAsync(service.setProvider(undefined, "9009", "Curse")).toBeRejectedWithError("Invalid addon");
+    });
+  });
+
+  it("should emit and track the addons main removed by itself", () => {
+    const removed: string[] = [];
+    service.addonRemoved$.subscribe((id) => removed.push(id));
+
+    removedListener([createAddon({ id: "a-1" }), createAddon({ id: "a-2" })]);
+
+    expect(removed).toEqual(["a-1", "a-2"]);
+    expect(analyticsService.trackAction).toHaveBeenCalledTimes(2);
   });
 
   describe("removeAddon", () => {
@@ -729,21 +706,18 @@ describe("AddonService", () => {
   });
 
   describe("scanning", () => {
-    it("should ask main for a saving scan and announce it", async () => {
+    it("should ask main for a saving scan", async () => {
       const scanned = [createAddon({ id: "scanned" })];
       syncApi.scan.and.resolveTo(scanned);
-      const actions: string[] = [];
-      service.addonAction$.subscribe((action) => actions.push(action.type));
 
       const addons = await service.rescanInstallation(installation);
 
       expect(syncApi.scan).toHaveBeenCalledWith({ installationId: installation.id, save: true, joinRunning: false });
       expect(addons).toBe(scanned);
-      expect(actions).toEqual(["scan"]);
     });
 
     it("should share a running scan when nothing is saved yet", async () => {
-      addonStorage.getAllForInstallationIdAsync.and.resolveTo([]);
+      addonApi.getAllForInstallation.and.resolveTo([]);
 
       await service.getAddons(installation);
 
@@ -751,7 +725,7 @@ describe("AddonService", () => {
     });
 
     it("should not scan when addons are saved", async () => {
-      addonStorage.getAllForInstallationIdAsync.and.resolveTo([createAddon()]);
+      addonApi.getAllForInstallation.and.resolveTo([createAddon()]);
 
       await service.getAddons(installation);
 

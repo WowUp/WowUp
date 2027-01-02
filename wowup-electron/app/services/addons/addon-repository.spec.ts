@@ -62,6 +62,71 @@ describe("AddonRepository", () => {
     });
   });
 
+  describe("removeByIds", () => {
+    it("removes those addons in one read and one write", () => {
+      const store = createStore([createAddon("a", "retail"), createAddon("b", "retail"), createAddon("c", "retail")]);
+
+      new AddonRepository(store as unknown as Store).removeByIds(["a", "c", "gone", undefined]);
+
+      expect({ reads: store.reads, writes: store.writes }).to.deep.equal({ reads: 1, writes: 1 });
+      expect([...store.keys()]).to.deep.equal(["b"]);
+    });
+
+    it("doesn't write when none of them is saved", () => {
+      const store = createStore([createAddon("a", "retail")]);
+
+      new AddonRepository(store as unknown as Store).removeByIds(["gone"]);
+
+      expect(store.writes).to.equal(0);
+    });
+  });
+
+  describe("updateSettings", () => {
+    it("changes only the given settings of the saved addons, in one read and one write", () => {
+      const store = createStore([
+        { ...createAddon("a", "retail"), latestVersion: "2.0", isIgnored: false, channelType: 1 },
+        { ...createAddon("b", "retail"), isIgnored: false },
+        { ...createAddon("c", "retail"), isIgnored: false },
+      ]);
+
+      const saved = new AddonRepository(store as unknown as Store).updateSettings(["b", "a"], { isIgnored: true });
+
+      expect({ reads: store.reads, writes: store.writes }).to.deep.equal({ reads: 1, writes: 1 });
+      expect(saved.map((addon) => addon.id)).to.deep.equal(["b", "a"]);
+      expect(store.store.a).to.deep.equal({
+        ...createAddon("a", "retail"),
+        latestVersion: "2.0",
+        isIgnored: true,
+        channelType: 1,
+      });
+      expect((store.store.b as Addon).isIgnored).to.equal(true);
+      expect((store.store.c as Addon).isIgnored).to.equal(false);
+    });
+
+    it("leaves out anything that isn't a setting or has the wrong type", () => {
+      const store = createStore([{ ...createAddon("a", "retail"), isIgnored: false, channelType: 0 }]);
+
+      new AddonRepository(store as unknown as Store).updateSettings(["a"], {
+        name: "other",
+        installedFolderList: ["Other"],
+        isIgnored: "yes",
+        channelType: 2,
+      } as unknown as Partial<Addon>);
+
+      expect(store.store.a).to.deep.equal({ ...createAddon("a", "retail"), isIgnored: false, channelType: 2 });
+    });
+
+    it("doesn't bring back an addon that is no longer saved", () => {
+      const store = createStore([createAddon("a", "retail")]);
+
+      const saved = new AddonRepository(store as unknown as Store).updateSettings(["gone"], { isIgnored: true });
+
+      expect(saved).to.deep.equal([]);
+      expect([...store.keys()]).to.deep.equal(["a"]);
+      expect(store.writes).to.equal(0);
+    });
+  });
+
   describe("replaceAllForInstallation", () => {
     it("swaps the installation's addons for the new ones", () => {
       const store = createStore([createAddon("old-1", "retail"), createAddon("old-2", "retail")]);

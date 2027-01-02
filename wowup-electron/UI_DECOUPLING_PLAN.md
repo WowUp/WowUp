@@ -326,7 +326,7 @@ Step 2 ✅
 
 ### Step 3 — optional follow-ups
 
-Planned as Phase 9, Step 2.
+Done in Phase 9, Step 2.
 
 - [ ] Move "any updates available" into main (a query over `AddonRepository`) so the renderer
       only listens; today `areAnyAddonsAvailableForUpdate` runs in the renderer after every
@@ -474,7 +474,7 @@ Done when: the main window runs with `nodeIntegration: false` / `contextIsolatio
 renderer builds as `target: "web"`, lint blocks Node imports in `src/app`, and the manual check
 passes in both flavors.
 
-## Phase 9 — Addon Logic Out of `AddonService` 🟡 Step 1 built
+## Phase 9 — Addon Logic Out of `AddonService` ✅
 
 Goal: what gets installed, updated, migrated or dropped is decided in main. `AddonService`
 (`src/app/services/addons/addon.service.ts`, about 1,400 lines) keeps observables, translated text and
@@ -546,41 +546,93 @@ In one flavor only: Update All, a reload mid-install, a provider change and a fa
 retrying a failed row (Overwolf); import and the Get Addons button (Wago). Not checked: CurseForge's own dependency
 lists (the dev build has no API key), and closing and reopening the window on macOS.
 
-### Step 2 — updates (the two follow-ups left from Phase 7)
+### Step 2 — updates (the two follow-ups left from Phase 7) ✅
 
-- [ ] Move the update rules in `src/app/utils/addon.utils.ts` (`needsUpdate`, the game version checks) to
+- [x] Move the update rules in `src/app/utils/addon.utils.ts` (`needsUpdate`, the game version checks) to
       `src/common/addons/`. `AddonRepository` has its own copy of `needsUpdate`; keep one.
-- [ ] `AddonUpdateService` (`app/services/addons/`): `runAutoUpdates()` syncs (sharing a running sync),
+- [x] `AddonUpdateService` (`app/services/addons/`): `runAutoUpdates()` syncs (sharing a running sync),
       refreshes game versions, holds back mismatches, queues the rest, and returns `{ updated, skipped }`.
       Overlapping calls share one run.
-- [ ] `findGameVersionMismatches` becomes a main call; `UpdateCompatibilityService` keeps the dialog. The
+- [x] `findGameVersionMismatches` becomes a main call; `UpdateCompatibilityService` keeps the dialog. The
       renderer still needs the refreshed installations, with their translated names.
-- [ ] Main sends the available-update counts, total and per installation, whenever the addon store changes
+- [x] Main sends the available-update counts, total and per installation, whenever the addon store changes
       (coalesced, so a 200-addon sync doesn't send 200). `anyUpdatesAvailable$`, the client selector and the
       app badge listen instead of querying.
-- [ ] `AppComponent` keeps the timer, the notifications and the `--quit` check.
+- [x] `AppComponent` keeps the timer, the notifications and the `--quit` check.
 
-### Step 3 — provider changes and upkeep
+As built:
 
-- [ ] `setProvider(addonId, externalId, providerName)` in main: look up, install, then drop the old record
+- The rules are in `src/common/addons/update-rules.ts`; `addon.utils.ts` re-exports them for its callers.
+- `AddonUpdateCounter` listens to the addon store's own change event, because the renderer still wrote to it
+  through `stores.ts` then (until Step 4). It counts at most every 100 ms and sends only counts that changed.
+- The refreshed installations are not sent back: after either call the renderer reads the saved ones again
+  (`WarcraftInstallationService.reloadGameVersions`), so a rename made meanwhile isn't undone.
+- `syncing$` follows main's sync events, since main now starts syncs itself. `IPC_ADDON_SYNC_STATUS` is for a page
+  that loads while one runs.
+- Ipc events reach the page outside Angular's zone. The sync and count listeners go back into it, or the page only
+  shows them at its next change detection.
+
+Checked on Windows (isolated profile, a fake product.db): the startup run with held back updates (both flavors); a
+reload mid-run, the mismatch dialog, a patched game, ignoring an addon (Overwolf). Not checked: the notifications, the
+`--quit` exit, and the app badge, which Windows doesn't show.
+
+### Step 3 — provider changes and upkeep ✅
+
+- [x] `setProvider(addonId, externalId, providerName)` in main: look up, install, then drop the old record
       without touching its folders. The old addon must survive a failed lookup or install.
-- [ ] `AddonMaintenanceService` (`app/services/addons/`) for `migrateDeep` and the backfills. Main checks the
+- [x] `AddonMaintenanceService` (`app/services/addons/`) for `migrateDeep` and the backfills. Main checks the
       migration version itself; `HomeComponent` makes one call and keeps its spinner. The backfill runs once
       per app start instead of on each visit to My Addons.
-- [ ] Orphan cleanup runs in main when an installation is removed, and once at startup. **It must do nothing
+- [x] Orphan cleanup runs in main when an installation is removed, and once at startup. **It must do nothing
       when the installations list is empty or failed to load**; the renderer has that guard today, and without
       it every saved addon would be dropped.
-- [ ] `setInstallationAutoUpdate(installationId)` in main.
-- [ ] Delete `handleLegacyInstallations`, `legacyInstallationSrc$` and the other unused methods in the audit.
+- [x] `setInstallationAutoUpdate`: deleted instead of moved. Nothing called it, only commented-out code.
+- [x] Delete `handleLegacyInstallations`, `legacyInstallationSrc$` and the other unused methods in the audit.
 
-### Step 4 — narrow the storage access
+As built:
 
-- [ ] `updateAddonSettings(addonIds, { isIgnored, autoUpdateEnabled, autoUpdateNotificationsEnabled,
+- `AddonProviderChanger` (`app/services/addons/`) changes the provider, one change per addon at a time. It installs
+  through the queue and forgets the old addon only after the new one and its dependencies are in.
+- `AddonMaintenanceService.runStartup` does orphans, migration and backfills, in that order, once per app start
+  however often the page loads. Lookups and scans come first; their results are then applied to the addons as saved
+  by then, so settings changed or updates installed meanwhile are kept.
+- `HomeComponent` makes two calls: it first asks whether a migration is due, to pick the spinner's text.
+- A migration that fails for one installation carries on with the others, and runs again on the next start.
+- Removing an installation drops its addons right there, even for the last one. Only the startup cleanup has the
+  empty list guard.
+- `IPC_ADDONS_REMOVED_EVENT` tells the page about addons main forgot by itself. My Addons used to drop its last row
+  for an addon that isn't in the list, which these events would have triggered.
+- Also gone: the provider and toc channels only this code used (`IPC_ADDONS_GET_ALL_FOR_PROVIDER`,
+  `IPC_WARCRAFT_GET_ADDON_TOCS`, `shouldMigrate` over ipc).
+
+Checked on Windows with throwaway profiles: orphan cleanup, migration and backfill of an old profile, and removing an
+installation (both flavors); a provider change, one whose lookup failed, and a reload mid-change (Overwolf); a change
+whose download failed, and removing the last installation (Wago). Not checked: macOS, including a window reopened during
+the upkeep, and Linux.
+
+### Step 4 — narrow the storage access ✅
+
+- [x] `updateAddonSettings(addonIds, { isIgnored, autoUpdateEnabled, autoUpdateNotificationsEnabled,
       channelType })`: main applies only those fields to the saved addon and returns the result. The four
       `saveAddon` calls in `MyAddonsComponent` use it, which removes the overwrite described above.
-- [ ] Delete `saveAddon`, `IPC_ADDONS_SAVE_ALL` and `IPC_ADDONS_REPLACE_ALL_FOR_INSTALLATION`. The generic
+- [x] Delete `saveAddon`, and `IPC_ADDONS_SAVE_ALL`, `IPC_ADDONS_REPLACE_ALL_FOR_INSTALLATION` and
+      `IPC_ADDONS_GET_ALL`, which nothing calls since Step 3. The generic
       `IPC_STORE_*` channels refuse the addon store.
-- [ ] `AddonStorageService` is left with reads; fold it into an `AddonApiService` in `src/app/services/api/`.
+- [x] `AddonStorageService` is left with reads; fold it into an `AddonApiService` in `src/app/services/api/`.
+
+As built:
+
+- `AddonRepository.updateSettings` changes any number of addons in one read and one write. It ignores fields that
+  aren't settings or have the wrong type, and never brings back an addon that is no longer saved.
+- My Addons puts the saved addons it gets back into the rows as they are by then, so a sync or a removal during the
+  save isn't undone on screen.
+- `IPC_STORE_GET_ALL` and `IPC_STORE_REMOVE_OBJECT` are deleted, nothing used them. The other two throw for any store
+  but the preferences and the sensitive store.
+- The page reads one saved addon through `IPC_ADDONS_GET_BY_ID`.
+
+Checked on Windows with throwaway profiles, with real mouse clicks in the context menu (both flavors): ignoring, auto
+update and the channel, from a row older than the saved addon; the closed channels. Ignoring several addons at once was
+called directly (Overwolf). Not checked: the notifications checkbox (needs system notifications on), macOS and Linux.
 
 ### Out of scope
 

@@ -41,7 +41,8 @@ describe("AppComponent", () => {
   beforeEach(async () => {
     mockPreload();
 
-    addonServiceSpy = jasmine.createSpyObj("AddonService", ["processAutoUpdates", "syncAllClients"], {
+    addonServiceSpy = jasmine.createSpyObj("AddonService", ["processAutoUpdates"], {
+      updateCounts$: new BehaviorSubject({ total: 0, byInstallation: {} }),
       syncError$: new Subject(),
     });
 

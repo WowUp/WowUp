@@ -1,4 +1,3 @@
-import { orderBy } from "lodash";
 import * as path from "path";
 import { Addon, AddonExternalId, getGameVersionList, Toc, WowClientType, WowInstallation } from "wowup-lib-core";
 
@@ -18,6 +17,7 @@ import {
   RemovedAddons,
 } from "../../../src/common/models/addon-install";
 import { AddonRepository } from "./addon-repository";
+import { findPrimaryToc } from "./primary-toc";
 
 /**
  * What the user chooses about an addon. The saved copy is the authority on these: the user can change
@@ -336,8 +336,7 @@ export class AddonInstallService {
 
     try {
       const tocs = await this.deps.getAllTocs(addonFolderPath, addon.installedFolderList ?? [], clientType);
-      // The toc carrying a WoWInterface id is the one most likely to carry the others too
-      const primaryToc = orderBy(tocs, ["wowInterfaceId", "loadOnDemand"], ["desc", "asc"])[0];
+      const primaryToc = findPrimaryToc(tocs);
       if (!primaryToc) {
         throw new Error("Could not find primary toc");
       }

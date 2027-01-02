@@ -2,6 +2,16 @@ import * as Store from "electron-store";
 import * as log from "electron-log/main";
 import { Addon } from "wowup-lib-core";
 
+import { AddonSettingKey, AddonSettings } from "../../../src/common/models/addon-settings";
+
+/** The settings the page may change, with the type each must have */
+const SETTING_TYPES: Record<AddonSettingKey, "boolean" | "number"> = {
+  isIgnored: "boolean",
+  autoUpdateEnabled: "boolean",
+  autoUpdateNotificationsEnabled: "boolean",
+  channelType: "number",
+};
+
 /**
  * The addons electron-store, keyed by addon id. The one place in main that reads or writes it.
  *
@@ -80,20 +90,6 @@ export class AddonRepository {
     return addons;
   }
 
-  public getAvailableForUpdate(installationId?: string): Addon[] {
-    const addons: Addon[] = [];
-    for (const [, addon] of this.addonStore) {
-      const a = addon as Addon;
-      if (installationId && a.installationId !== installationId) {
-        continue;
-      }
-      if (a.isIgnored !== true && this.needsUpdate(a)) {
-        addons.push(a);
-      }
-    }
-    return addons;
-  }
-
   public getAutoUpdateEnabled(): Addon[] {
     const addons: Addon[] = [];
     for (const [, addon] of this.addonStore) {
@@ -103,18 +99,6 @@ export class AddonRepository {
       }
     }
     return addons;
-  }
-
-  private needsUpdate(addon: Addon): boolean {
-    if (addon.isIgnored) {
-      return false;
-    }
-    if (addon.externalLatestReleaseId && addon.externalLatestReleaseId !== addon.installedExternalReleaseId) {
-      return true;
-    }
-    const installedVer = (addon.installedVersion ?? "").replace(/^v/i, "");
-    const latestVer = (addon.latestVersion ?? "").replace(/^v/i, "");
-    return installedVer.length > 0 && installedVer !== latestVer;
   }
 
   /**
@@ -143,6 +127,20 @@ export class AddonRepository {
     }
   }
 
+  /** Remove these addons, rewriting the store once */
+  public removeByIds(addonIds: Array<string | undefined>): void {
+    const all = this.addonStore.store as Record<string, Addon>;
+    const saved = addonIds.filter((id): id is string => typeof id === "string" && id in all);
+    if (saved.length === 0) {
+      return;
+    }
+
+    for (const id of saved) {
+      delete all[id];
+    }
+    this.addonStore.store = all;
+  }
+
   public saveAll(addons: Addon[]): void {
     if (!Array.isArray(addons) || addons.length === 0) {
       return;
@@ -152,6 +150,28 @@ export class AddonRepository {
     if (this.putAll(all, addons) > 0) {
       this.addonStore.store = all;
     }
+  }
+
+  /**
+   * Change these settings of the saved addons and nothing else about them, in one read and one write.
+   *
+   * @returns the addons as saved, in the order asked for, without any that aren't saved
+   */
+  public updateSettings(addonIds: string[], settings: Partial<AddonSettings>): Addon[] {
+    const changes = pickSettings(settings);
+    const all = this.addonStore.store as Record<string, Addon>;
+    const addons = [...new Set(addonIds)]
+      .filter((id) => Object.prototype.hasOwnProperty.call(all, id))
+      .map((id) => all[id]);
+    if (addons.length === 0 || Object.keys(changes).length === 0) {
+      return addons;
+    }
+
+    for (const addon of addons) {
+      Object.assign(addon, changes);
+    }
+    this.addonStore.store = all;
+    return addons;
   }
 
   /** Put the addons into a copy of the store's contents, keyed by id. Returns how many it put. */
@@ -168,4 +188,14 @@ export class AddonRepository {
     }
     return count;
   }
+}
+
+/** They come from the page, so anything that isn't a setting, or has the wrong type, is left out */
+function pickSettings(settings: Partial<AddonSettings>): Partial<AddonSettings> {
+  return Object.fromEntries(
+    Object.entries(SETTING_TYPES)
+      .map(([key, type]) => [key, settings?.[key as AddonSettingKey], type] as const)
+      .filter(([, value, type]) => typeof value === type)
+      .map(([key, value]) => [key, value]),
+  );
 }

@@ -3,7 +3,6 @@ import * as path from "path";
 import { WowClientType } from "wowup-lib-core";
 
 import {
-  IPC_WARCRAFT_GET_ADDON_TOCS,
   IPC_WARCRAFT_GET_CLIENT_TYPE_FOR_BINARY,
   IPC_WARCRAFT_GET_EXECUTABLE_EXTENSION,
   IPC_WARCRAFT_GET_EXECUTABLE_NAME,
@@ -37,9 +36,6 @@ export class WarcraftController implements IpcController {
     ipcHandle(IPC_WARCRAFT_GET_EXECUTABLE_EXTENSION, () => this.platform.getExecutableExtension());
     ipcHandle(IPC_WARCRAFT_LIST_ADDONS, (_evt, installationId: string) =>
       this.installedAddons.listAddons(installationId),
-    );
-    ipcHandle(IPC_WARCRAFT_GET_ADDON_TOCS, (_evt, installationId: string, folderNames: string[]) =>
-      this.installedAddons.getTocs(installationId, folderNames),
     );
     ipcHandle(IPC_WARCRAFT_SHOW_ADDON_FOLDER, async (_evt, installationId: string, folderName: string) => {
       const error = await shell.openPath(this.installedAddons.getFolderPath(installationId, folderName));

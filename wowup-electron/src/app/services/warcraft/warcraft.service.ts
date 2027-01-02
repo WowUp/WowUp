@@ -7,7 +7,7 @@ import * as constants from "../../../common/constants";
 import { SelectItem } from "../../models/wowup/select-item";
 import { getEnumName, getEnumList } from "wowup-lib-core";
 import { WarcraftApiService } from "../api/warcraft-api.service";
-import { AddonFolder, Toc, WowClientType } from "wowup-lib-core";
+import { AddonFolder, WowClientType } from "wowup-lib-core";
 import { InstalledProduct } from "wowup-lib-core";
 
 @Injectable({
@@ -62,11 +62,6 @@ export class WarcraftService {
 
   public listAddons(installationId: string): Promise<AddonFolder[]> {
     return this._warcraftApiService.listAddons(installationId);
-  }
-
-  /** The toc each of these addon folders loads on this installation's client */
-  public getAddonTocs(installationId: string, folderNames: string[]): Promise<Toc[]> {
-    return this._warcraftApiService.getAddonTocs(installationId, folderNames);
   }
 
   public showAddonFolder(installationId: string, folderName: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { Injectable } from "@angular/core";
-import { Addon, AddonProvider, AddonProviderType } from "wowup-lib-core";
+import { AddonProvider, AddonProviderType } from "wowup-lib-core";
 import { Subject } from "rxjs";
 
 import { WowUpService } from "../wowup/wowup.service";
@@ -102,16 +102,6 @@ export class AddonProviderFactory {
     return this._providerMap.has(providerName);
   }
 
-  /** Every provider this build has, enabled or not */
-  public getProviderNames(): string[] {
-    return [...this._providerMap.keys()];
-  }
-
-  /** Providers whose addons a scan can't find again from the folders on disk, e.g. GitHub */
-  public getNonRescanProviderNames(): string[] {
-    return [...this._providerMap.values()].filter((ap) => ap.allowReScan !== true).map((ap) => ap.name);
-  }
-
   public async getAddonProviderForUri(addonUri: URL): Promise<AddonProvider | undefined> {
     const claimed = new Set(await this._addonProviderApiService.match({ kind: "uri", value: addonUri.toString() }));
     return [...this._providerMap.values()].find((ap) => claimed.has(ap.name));
@@ -120,12 +110,6 @@ export class AddonProviderFactory {
   public async getAddonProviderForProtocol(protocol: string): Promise<AddonProvider | undefined> {
     const claimed = new Set(await this._addonProviderApiService.match({ kind: "protocol", value: protocol }));
     return this.getEnabledAddonProviders().find((ap) => claimed.has(ap.name));
-  }
-
-  /** Whether the addon's provider wants it re-matched, e.g. a hub addon saved without its release id */
-  public async shouldMigrate(addon: Addon): Promise<boolean> {
-    const provider = this._providerMap.get(addon.providerName ?? "");
-    return provider ? await provider.shouldMigrateAsync(addon) : false;
   }
 
   /** Registered in this build and not turned off by the user */

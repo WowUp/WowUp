@@ -9,7 +9,7 @@ import {
   GameVersionMismatchDialogData,
   GameVersionMismatchGroup,
 } from "../../components/addons/game-version-mismatch-dialog/game-version-mismatch-dialog.component";
-import { AddonVersionMismatch } from "../../models/wowup/addon-version-mismatch";
+import { AddonVersionMismatch } from "../../../common/models/addon-update";
 import { getRequiredGameVersion } from "../../utils/addon.utils";
 import { DialogFactory } from "../dialog/dialog.factory";
 import { WarcraftInstallationService } from "../warcraft/warcraft-installation.service";
@@ -31,7 +31,7 @@ export class UpdateCompatibilityService {
    * addons to go ahead with. Addons that are not at odds with their game version are never asked about.
    */
   public async confirmUpdates(addons: Addon[]): Promise<Addon[]> {
-    const mismatches = await this._addonService.findGameVersionMismatches(addons, true);
+    const mismatches = await this._addonService.findGameVersionMismatches(addons);
     if (mismatches.length === 0) {
       return addons;
     }
