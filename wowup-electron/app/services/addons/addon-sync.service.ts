@@ -78,6 +78,11 @@ export class AddonSyncService {
     return this._activeSync;
   }
 
+  /** Whether a sync of every installation is running, for a page that missed its start event */
+  public get isSyncing(): boolean {
+    return this._activeSync !== undefined;
+  }
+
   private async runSync(): Promise<void> {
     const providers = this.deps.getProviders();
     if (!providers) {

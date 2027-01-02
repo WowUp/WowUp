@@ -35,7 +35,6 @@ describe("MyAddonStatusCellComponent", () => {
       "AddonService",
       {
         getAddons: Promise.resolve([]),
-        backfillAddons: Promise.resolve(undefined),
         getInstallStatus: undefined,
       },
       {

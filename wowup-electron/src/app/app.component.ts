@@ -55,7 +55,6 @@ import {
   ConsentDialogResult,
 } from "./components/common/consent-dialog/consent-dialog.component";
 import { AddonSyncError, GitHubFetchReleasesError, GitHubFetchRepositoryError, GitHubLimitError } from "./errors";
-import { AddonInstallState } from "./models/wowup/addon-install-state";
 import { ElectronService } from "./services";
 import { AddonProviderFactory } from "./services/addons/addon.provider.factory";
 import { AddonService } from "./services/addons/addon.service";
@@ -294,31 +293,17 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
 
     this._addonService.syncError$.subscribe(this.onAddonSyncError);
 
-    this._addonService.addonAction$
-      .pipe(
-        filter((action) => action.type === "sync" || action.type === "scan"),
-        switchMap(() => from(this.updateBadgeCount())),
-      )
-      .subscribe();
+    // Main sends the counts each time they change
+    this._addonService.updateCounts$.pipe(switchMap((counts) => from(this.updateBadgeCount(counts.total)))).subscribe();
 
     //If the window is restored update the badge number
     this.electronService.windowResumed$
       .pipe(
         delay(1000), // If you dont delay this on Mac, it will sometimes not show up
-        switchMap(() => from(this.updateBadgeCount())),
+        switchMap(() => this._addonService.updateCounts$.pipe(first())),
+        switchMap((counts) => from(this.updateBadgeCount(counts.total))),
       )
       .subscribe();
-
-    // If an addon is installed/updated check the badge number
-    this._addonService.addonInstalled$
-      .pipe(
-        filter((evt) => evt.installState === AddonInstallState.Complete),
-        switchMap(() => from(this.updateBadgeCount())),
-      )
-      .subscribe();
-
-    // If user removes an addon, update the badge count
-    this._addonService.addonRemoved$.pipe(switchMap(() => from(this.updateBadgeCount()))).subscribe();
 
     this._ipcListeners.add(this.electronService.on(IPC_MENU_ZOOM_IN_CHANNEL, this.onMenuZoomIn));
     this._ipcListeners.add(this.electronService.on(IPC_MENU_ZOOM_OUT_CHANNEL, this.onMenuZoomOut));
@@ -474,10 +459,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
   private onAutoUpdateInterval = async () => {
     try {
       console.log("onAutoUpdateInterval");
-      await this._addonService.syncAllClients();
       const { updated: updatedAddons, skipped: skippedAddons } = await this._addonService.processAutoUpdates();
-
-      await this.updateBadgeCount();
 
       await this.notifyUpdatesOnHold(skippedAddons);
 
@@ -775,11 +757,9 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
     }
   }
 
-  private async updateBadgeCount(): Promise<void> {
-    const addons = await this._addonService.getAllAddonsAvailableForUpdate();
-    const ct = addons.length;
+  private async updateBadgeCount(count: number): Promise<void> {
     try {
-      await this.wowUpService.updateAppBadgeCount(ct);
+      await this.wowUpService.updateAppBadgeCount(count);
     } catch (e) {
       console.error("Failed to update badge count", e);
     }

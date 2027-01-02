@@ -74,15 +74,11 @@ export const IPC_SET_AS_DEFAULT_PROTOCOL_CLIENT = "set-as-default-protocol-clien
 export const IPC_REMOVE_AS_DEFAULT_PROTOCOL_CLIENT = "remove-as-default-protocol-client";
 export const IPC_REQUEST_INSTALL_FROM_URL = "request-install-from-url";
 export const IPC_CUSTOM_PROTOCOL_RECEIVED = "custom-protocol-received";
-export const IPC_ADDONS_SAVE_ALL = "addons-save-all";
-export const IPC_ADDONS_REPLACE_ALL_FOR_INSTALLATION = "addons-replace-all-for-installation";
+export const IPC_ADDONS_GET_BY_ID = "addons-get-by-id";
 export const IPC_ADDONS_GET_ALL_FOR_INSTALLATION = "addons-get-all-for-installation";
-export const IPC_ADDONS_GET_ALL_FOR_PROVIDER = "addons-get-all-for-provider";
-export const IPC_ADDONS_GET_ALL = "addons-get-all";
 export const IPC_ADDONS_GET_BY_EXTERNAL_ID = "addons-get-by-external-id";
 export const IPC_ADDONS_GET_BY_EXTERNAL_IDS = "addons-get-by-external-ids";
-export const IPC_ADDONS_GET_AVAILABLE_FOR_UPDATE = "addons-get-available-for-update";
-export const IPC_ADDONS_GET_AUTO_UPDATE_ENABLED = "addons-get-auto-update-enabled";
+export const IPC_ADDONS_UPDATE_SETTINGS = "addons-update-settings";
 export const IPC_GET_PENDING_OPEN_URLS = "get-pending-open-urls";
 export const IPC_SYSTEM_PREFERENCES_GET_USER_DEFAULT = "system-preferences-get-user-default";
 export const IPC_SHOW_OPEN_DIALOG = "show-open-dialog";
@@ -115,10 +111,8 @@ export const IPC_WARCRAFT_INSTALLATIONS_UPDATE = "warcraft-installations-update"
 export const IPC_WARCRAFT_INSTALLATIONS_REORDER = "warcraft-installations-reorder";
 export const IPC_WARCRAFT_INSTALLATIONS_SET_SELECTED = "warcraft-installations-set-selected";
 export const IPC_WARCRAFT_INSTALLATIONS_IMPORT = "warcraft-installations-import";
-export const IPC_WARCRAFT_INSTALLATIONS_REFRESH_GAME_VERSIONS = "warcraft-installations-refresh-game-versions";
 export const IPC_WARCRAFT_INSTALLATIONS_SHOW_FOLDER = "warcraft-installations-show-folder";
 export const IPC_WARCRAFT_LIST_ADDONS = "warcraft-list-addons";
-export const IPC_WARCRAFT_GET_ADDON_TOCS = "warcraft-get-addon-tocs";
 export const IPC_WARCRAFT_SHOW_ADDON_FOLDER = "warcraft-show-addon-folder";
 
 // ADDON SCAN CONTROLLER
@@ -127,6 +121,7 @@ export const IPC_ADDON_SCAN = "addons-scan";
 export const IPC_ADDON_SCAN_EVENT = "addons-scan-event";
 export const IPC_ADDON_SYNC_ALL = "addons-sync-all";
 export const IPC_ADDON_SYNC_EVENT = "addons-sync-event";
+export const IPC_ADDON_SYNC_STATUS = "addons-sync-status";
 export const IPC_WTF_GET_LOCATIONS = "wtf-get-locations";
 export const IPC_WTF_GET_CONTENTS = "wtf-get-contents";
 export const IPC_WTF_GET_ACCOUNTS = "wtf-get-accounts";
@@ -141,8 +136,18 @@ export const IPC_WTF_DELETE_BACKUP = "wtf-delete-backup";
 export const IPC_WTF_APPLY_BACKUP = "wtf-apply-backup";
 export const IPC_WTF_SHOW_BACKUP_FOLDER = "wtf-show-backup-folder";
 export const IPC_ADDON_INSTALL = "addons-install";
-export const IPC_ADDON_INSTALL_PROGRESS = "addons-install-progress";
+export const IPC_ADDON_INSTALL_EVENT = "addons-install-event";
+export const IPC_ADDON_INSTALL_STATUS = "addons-install-status";
+export const IPC_ADDON_DEPENDENCY_DETAILS = "addons-dependency-details";
 export const IPC_ADDON_REMOVE = "addons-remove";
+export const IPC_ADDON_SET_PROVIDER = "addons-set-provider";
+export const IPC_ADDONS_REMOVED_EVENT = "addons-removed-event";
+export const IPC_ADDON_MAINTENANCE = "addons-maintenance";
+export const IPC_ADDON_MIGRATION_NEEDED = "addons-migration-needed";
+export const IPC_ADDON_AUTO_UPDATE = "addons-auto-update";
+export const IPC_ADDON_VERSION_MISMATCHES = "addons-version-mismatches";
+export const IPC_ADDON_UPDATE_COUNTS = "addons-update-counts";
+export const IPC_ADDON_UPDATE_COUNTS_EVENT = "addons-update-counts-event";
 
 // ADDON PROVIDER CONTROLLER
 export const IPC_ADDON_PROVIDERS_INIT = "addon-providers-init";
@@ -155,9 +160,7 @@ export const IPC_METRICS_LOG_SNAPSHOT = "metrics-log-snapshot";
 
 // IPC STORAGE
 export const IPC_STORE_GET_OBJECT = "store-get-object";
-export const IPC_STORE_GET_ALL = "store-get-all";
 export const IPC_STORE_SET_OBJECT = "store-set-object";
-export const IPC_STORE_REMOVE_OBJECT = "store-remove-object";
 
 // STORES
 export const ADDON_STORE_NAME = "addons";

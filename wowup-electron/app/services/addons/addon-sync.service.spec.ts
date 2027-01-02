@@ -831,6 +831,16 @@ describe("AddonSyncService", () => {
       expect(syncEvents[syncEvents.length - 1].type).to.equal("complete");
     });
 
+    it("says it is syncing until the sync is over", async () => {
+      useProviders(fakeProvider("Curse"));
+      expect(service.isSyncing).to.equal(false);
+
+      const sync = service.syncAll();
+      expect(service.isSyncing).to.equal(true);
+      await sync;
+      expect(service.isSyncing).to.equal(false);
+    });
+
     it("logs a failed batch request without reporting it, as the renderer did", async () => {
       store.set("h", createAddon({ id: "h", providerName: "Hub" }));
       useProviders(fakeProvider("Hub", { canBatchFetch: true, getAllBatch: () => Promise.reject(new Error("down")) }));

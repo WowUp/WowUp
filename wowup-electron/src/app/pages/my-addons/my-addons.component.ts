@@ -11,7 +11,18 @@ import {
   SortChangedEvent,
 } from "ag-grid-community";
 import * as _ from "lodash";
-import { BehaviorSubject, combineLatest, from, fromEvent, Observable, of, Subject, Subscription, zip } from "rxjs";
+import {
+  BehaviorSubject,
+  defer,
+  combineLatest,
+  from,
+  fromEvent,
+  Observable,
+  of,
+  Subject,
+  Subscription,
+  zip,
+} from "rxjs";
 import {
   catchError,
   debounceTime,
@@ -70,9 +81,11 @@ import { AddonUiService } from "../../services/addons/addon-ui.service";
 import { AddonManageDialogComponent } from "../../components/addons/addon-manage-dialog/addon-manage-dialog.component";
 import { WtfBackupComponent } from "../../components/addons/wtf-backup/wtf-backup.component";
 import { HasEventTargetAddRemove } from "rxjs/internal/observable/fromEvent";
+import { AddonSettings } from "../../../common/models/addon-settings";
+import { AddonUpdateCounts } from "../../../common/models/addon-update";
 import { AddonProviderFactory } from "../../services/addons/addon.provider.factory";
 import { toInterfaceVersion } from "../../utils/addon.utils";
-import { Addon, WowClientType } from "wowup-lib-core";
+import { Addon, AddonChannelType, WowClientType } from "wowup-lib-core";
 import { WowInstallation } from "wowup-lib-core";
 import { GameVersionCellComponent } from "../../components/addons/game-version-cell/game-version-cell.component";
 
@@ -279,8 +292,8 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
 
     this.wowInstallations$ = combineLatest([
       warcraftInstallationService.wowInstallations$,
-      _addonService.anyUpdatesAvailable$,
-    ]).pipe(switchMap(([installations]) => from(this.mapInstallations(installations))));
+      _addonService.updateCounts$,
+    ]).pipe(map(([installations, counts]) => this.mapInstallations(installations, counts)));
 
     this._sessionService.rescanComplete$
       .pipe(
@@ -507,7 +520,7 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
   public onSelectedTabChange = (): Observable<void> => {
     this.setPageContextText();
 
-    return from(this.lazyLoad()).pipe(
+    return defer(() => of(this.lazyLoad())).pipe(
       first(),
       catchError((e) => {
         console.error(e);
@@ -542,7 +555,6 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
       await this._addonService.syncAllClients();
 
       await this.loadAddons();
-      await this.updateBadgeCount();
     } catch (e) {
       console.error(`Failed to refresh addons`, e);
     } finally {
@@ -847,28 +859,11 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
 
   public async onClickIgnoreAddons(listItems: AddonViewModel[]): Promise<void> {
     const isIgnored = _.every(listItems, (listItem) => listItem.addon?.isIgnored === false);
-    const rows = _.cloneDeep(this._baseRowDataSrc.value);
     try {
-      for (const listItem of listItems) {
-        const row = _.find(rows, (r) => r.addon?.id === listItem.addon?.id);
-        if (!row || !row.addon) {
-          console.warn(`Invalid row data`);
-          continue;
-        }
-
-        row.addon.isIgnored = isIgnored;
-        if (isIgnored) {
-          row.addon.autoUpdateEnabled = false;
-        }
-
-        await this._addonService.saveAddon(row.addon);
-      }
-
-      this._baseRowDataSrc.next(rows);
+      // An ignored addon doesn't update on its own either
+      await this.updateSettings(listItems, isIgnored ? { isIgnored, autoUpdateEnabled: false } : { isIgnored });
     } catch (e) {
       console.error(`Failed to ignore addon(s)`, e);
-    } finally {
-      this.updateBadgeCount().catch((e) => console.error(e));
     }
   }
 
@@ -900,32 +895,37 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     evt.node.setSelected(true);
   }
 
-  private getModelById(rows: AddonViewModel[], model: AddonViewModel): AddonViewModel | undefined {
-    return rows.find((row) => row.addon?.id == model.addon?.id);
+  /** Save these settings for the addons and show each addon as main saved it */
+  private async updateSettings(listItems: AddonViewModel[], settings: Partial<AddonSettings>): Promise<void> {
+    const addonIds = listItems.map((listItem) => listItem.addon?.id).filter((id): id is string => !!id);
+    const saved = new Map(
+      (await this._addonService.updateAddonSettings(addonIds, settings)).map((addon) => [addon.id, addon]),
+    );
+
+    // The rows as they are now, a sync or an install may have changed them in the meantime
+    this._baseRowDataSrc.next(
+      this._baseRowDataSrc.value.map((row) => {
+        const addon = saved.get(row.addon?.id ?? "");
+        if (!addon) {
+          return row;
+        }
+
+        const updated = row.isInstalling ? _.cloneDeep(row) : new AddonViewModel(addon);
+        updated.addon = addon;
+        return updated;
+      }),
+    );
   }
 
   public async onClickAutoUpdateAddons(listItems: AddonViewModel[]): Promise<void> {
     const isAutoUpdate = _.every(listItems, (listItem) => listItem.addon?.autoUpdateEnabled === false);
-    const rows = _.cloneDeep(this._baseRowDataSrc.value);
     try {
-      for (const listItem of listItems) {
-        const row = this.getModelById(rows, listItem);
-        if (!row || !row.addon) {
-          console.warn("Invalid row data");
-          continue;
-        }
-
-        row.addon.autoUpdateEnabled = isAutoUpdate;
-        if (isAutoUpdate) {
-          row.addon.isIgnored = false;
-        }
-
-        row.addon.autoUpdateNotificationsEnabled = isAutoUpdate;
-
-        await this._addonService.saveAddon(row.addon);
-      }
-
-      this._baseRowDataSrc.next(rows);
+      await this.updateSettings(listItems, {
+        autoUpdateEnabled: isAutoUpdate,
+        autoUpdateNotificationsEnabled: isAutoUpdate,
+        // Turning it on for an ignored addon stops ignoring it
+        ...(isAutoUpdate ? { isIgnored: false } : {}),
+      });
     } catch (e) {
       console.error(e);
       this._operationErrorSrc.next(e as Error);
@@ -937,21 +937,8 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
       listItems,
       (listItem) => listItem.addon?.autoUpdateNotificationsEnabled === false,
     );
-    const rows = _.cloneDeep(this._baseRowDataSrc.value);
     try {
-      for (const listItem of listItems) {
-        const row = _.find(rows, (r) => r.addon?.id === listItem.addon?.id);
-        if (!row || !row.addon) {
-          console.warn("Invalid row data for addon", listItem.addon?.id);
-          continue;
-        }
-
-        row.addon.autoUpdateNotificationsEnabled = isAutoUpdateNofications;
-
-        await this._addonService.saveAddon(row.addon);
-      }
-
-      this._baseRowDataSrc.next(rows);
+      await this.updateSettings(listItems, { autoUpdateNotificationsEnabled: isAutoUpdateNofications });
     } catch (e) {
       console.error(e);
       this._operationErrorSrc.next(e as Error);
@@ -983,15 +970,12 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
             return of(undefined);
           }
 
-          const selectedWowInstall = this._sessionService.getSelectedWowInstallation();
           const externalId = _.find(listItem.addon?.externalIds, (extId) => extId.providerName === evt.value);
-          if (!externalId || !selectedWowInstall) {
+          if (!externalId) {
             throw new Error("External id not found");
           }
 
-          return from(
-            this._addonService.setProvider(listItem.addon, externalId.id, externalId.providerName, selectedWowInstall),
-          );
+          return from(this._addonService.setProvider(listItem.addon, externalId.id, externalId.providerName));
         }),
         catchError((e) => {
           console.error(e);
@@ -1020,15 +1004,7 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
    */
   public onSelectedAddonsChannelChange = async (evt: MatRadioChange, listItems: AddonViewModel[]): Promise<void> => {
     try {
-      for (const listItem of listItems) {
-        if (!listItem.addon) {
-          console.warn("Invalid addon");
-          continue;
-        }
-
-        listItem.addon.channelType = evt.value;
-        await this._addonService.saveAddon(listItem.addon);
-      }
+      await this.updateSettings(listItems, { channelType: evt.value as AddonChannelType });
 
       await this.onRefresh();
     } catch (e) {
@@ -1061,7 +1037,7 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     this.gridApi?.deselectAll();
   }
 
-  private async lazyLoad(): Promise<void> {
+  private lazyLoad(): void {
     if (this._lazyLoaded) {
       return;
     }
@@ -1070,9 +1046,6 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     this._isBusySrc.next(true);
 
     this._sessionService.setEnableControls(false);
-
-    // TODO this shouldn't be here
-    await this._addonService.backfillAddons();
 
     const selectedInstallationSub = this._sessionService.selectedWowInstallation$
       .pipe(
@@ -1327,12 +1300,13 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private onAddonRemoved = (addonId: string) => {
+    // Main also drops addons of other installations, which aren't in this list
+    if (!this._baseRowDataSrc.value.some((li) => li.addon?.id === addonId)) {
+      return;
+    }
+
     const rowData = _.cloneDeep(this._baseRowDataSrc.value);
-
-    const listItemIdx = rowData.findIndex((li) => li.addon?.id === addonId);
-    rowData.splice(listItemIdx, 1);
-
-    this._baseRowDataSrc.next(rowData);
+    this._baseRowDataSrc.next(rowData.filter((li) => li.addon?.id !== addonId));
   };
 
   private showErrorMessage(title: string, message: string) {
@@ -1343,27 +1317,15 @@ export class MyAddonsComponent implements OnInit, OnDestroy, AfterViewInit {
     return !this._addonService.isInstalling();
   }
 
-  private async mapInstallations(installations: WowInstallation[]): Promise<WowInstallation[]> {
+  private mapInstallations(installations: WowInstallation[], counts: AddonUpdateCounts): WowInstallation[] {
     let total = 0;
     for (const inst of installations) {
-      const addons = await this._addonService.getAllAddonsAvailableForUpdate(inst);
-      inst.availableUpdateCount = addons.length;
+      inst.availableUpdateCount = counts.byInstallation[inst.id] ?? 0;
       total += inst.availableUpdateCount;
     }
 
     this._totalAvailableUpdateSrc.next(total);
     return installations;
-  }
-
-  private async updateBadgeCount(): Promise<void> {
-    const addons = await this._addonService.getAllAddonsAvailableForUpdate();
-    const ct = addons.length;
-    console.debug("updateBadgeCount", ct);
-    try {
-      await this.wowUpService.updateAppBadgeCount(ct);
-    } catch (e) {
-      console.error("Failed to update badge count", e);
-    }
   }
 
   private async loadSortOrder(): Promise<void> {

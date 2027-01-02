@@ -51,7 +51,6 @@ export const ADDON_PROVIDER_METHODS = [
   "getChangelog",
   "getDescription",
   "getDownloadAuth",
-  "shouldMigrate",
   "getAddonIdsByFingerprints",
 ] as const;
 

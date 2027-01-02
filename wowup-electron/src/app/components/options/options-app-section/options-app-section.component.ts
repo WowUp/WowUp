@@ -282,8 +282,7 @@ export class OptionsAppSectionComponent implements OnInit, OnDestroy {
 
     let count = 0;
     if (evt.checked) {
-      const addons = await this._addonService.getAllAddonsAvailableForUpdate();
-      count = addons.length;
+      count = (await firstValueFrom(this._addonService.updateCounts$)).total;
     }
 
     await this.wowupService.updateAppBadgeCount(count);

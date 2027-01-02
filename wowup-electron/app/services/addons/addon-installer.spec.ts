@@ -166,6 +166,15 @@ async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
 }
 
 describe("AddonInstaller", () => {
+  it("should refuse an addon without a download url before downloading anything", async () => {
+    const { installer, downloads } = createInstaller();
+
+    const error = await rejectionOf(installer.installAddon({ addon: createAddon({ downloadUrl: "" }) }));
+
+    expect(error.message).to.contain("no download url");
+    expect(downloads).to.deep.equal([]);
+  });
+
   it("downloads with the provider's auth and installs the zip", async () => {
     const { installer, downloads, installRequests, removed } = createInstaller();
     const phases: AddonInstallPhase[] = [];

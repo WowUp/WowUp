@@ -30,6 +30,8 @@ const CHANGELOGS: ChangeLog[] = [
     <li>WowUp now accepts -q as a short form of --quit</li>
     <li>Addon syncing now runs in WowUp's background process, and the automatic check no longer runs on top of a manual refresh</li>
     <li>WowUp's window no longer has direct access to your files, only the background process does</li>
+    <li>Addon installs, updates and provider changes now run in WowUp's background process, so reloading the window no longer interrupts them</li>
+    <li>Startup cleanup of your addon list now runs once per launch instead of each time you open My Addons</li>
     <li>Update several libraries WowUp is built with, including the one behind your addon lists, for their latest security fixes</li>
     </ul>
     <h4>Fixes</h4>
@@ -40,6 +42,7 @@ const CHANGELOGS: ChangeLog[] = [
     <li>Linux: fix starting WowUp with your computer launching the wrong AppImage</li>
     <li>Linux: fix the AppImage using the Electron icon instead of WowUp's</li>
     <li>Fix the footer still showing an addon count when no addons are installed</li>
+    <li>Fix changing an addon's ignore, auto update or channel setting sometimes overwriting newer addon information from a sync</li>
     </ul>
     `,
   },

@@ -5,7 +5,6 @@ import { Injectable } from "@angular/core";
 import { TranslateService } from "@ngx-translate/core";
 
 import {
-  ADDON_MIGRATION_VERSION_KEY,
   ADDON_PROVIDERS_KEY,
   COLLAPSE_TO_TRAY_PREFERENCE_KEY,
   CURRENT_THEME_KEY,
@@ -311,16 +310,6 @@ export class WowUpService {
   public getClientDefaultAddonChannelKey(clientType: WowClientType): string {
     const typeName = getEnumName(WowClientType, clientType);
     return `${typeName}${DEFAULT_CHANNEL_PREFERENCE_KEY_SUFFIX}`.toLowerCase();
-  }
-
-  public async shouldMigrateAddons(): Promise<boolean> {
-    const migrateVersion = await this._preferenceStorageService.getAsync(ADDON_MIGRATION_VERSION_KEY);
-    return migrateVersion !== (await this._electronService.getVersionNumber());
-  }
-
-  public async setMigrationVersion(): Promise<void> {
-    const versionNumber = await this._electronService.getVersionNumber();
-    await this._preferenceStorageService.setAsync(ADDON_MIGRATION_VERSION_KEY, versionNumber);
   }
 
   public async showLogsFolder(): Promise<void> {

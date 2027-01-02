@@ -1,5 +1,5 @@
 import * as _ from "lodash";
-import { firstValueFrom, ReplaySubject, Subject } from "rxjs";
+import { firstValueFrom, ReplaySubject } from "rxjs";
 import { v4 as uuidv4 } from "uuid";
 
 import { Injectable } from "@angular/core";
@@ -19,12 +19,10 @@ const DEFAULT_NAME_TOKEN = "{defaultName}";
 })
 export class WarcraftInstallationService {
   private readonly _wowInstallationsSrc = new ReplaySubject<WowInstallation[]>(1);
-  private readonly _legacyInstallationSrc = new Subject<WowInstallation[]>();
 
   private _wowInstallations: WowInstallation[] = [];
 
   public readonly wowInstallations$ = this._wowInstallationsSrc.asObservable();
-  public readonly legacyInstallationSrc$ = this._legacyInstallationSrc.asObservable();
 
   public constructor(
     private _installationApiService: WarcraftInstallationApiService,
@@ -172,9 +170,9 @@ export class WarcraftInstallationService {
     return installation;
   }
 
-  /** Re-reads the installed game version of every installation from Battle.net */
-  public async refreshGameVersions(): Promise<WowInstallation[]> {
-    const installations = await this.withDisplayNames(await this._installationApiService.refreshGameVersions());
+  /** Main re-reads the game versions whenever it checks updates against them. This picks up what it saved. */
+  public async reloadGameVersions(): Promise<WowInstallation[]> {
+    const installations = await this.getWowInstallationsAsync();
     const known = this._wowInstallations;
     if (installations.some((inst) => inst.gameVersion !== known.find((k) => k.id === inst.id)?.gameVersion)) {
       this._wowInstallationsSrc.next(installations);

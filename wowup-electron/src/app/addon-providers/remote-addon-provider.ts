@@ -87,8 +87,8 @@ export function reviveProviderError(serialized: SerializedProviderError): Error 
  * Stands in for a provider that runs in main, so the renderer's callers don't change while the
  * providers move (UI_DECOUPLING_PLAN.md, Phase 5b). Each method is one ipc call.
  *
- * The synchronous checks (`isValidAddonUri`, `isValidProtocol`, `shouldMigrate`) can't wait on ipc;
- * go through `AddonProviderFactory` for those, which asks main.
+ * The synchronous checks (`isValidAddonUri`, `isValidProtocol`) can't wait on ipc; go through
+ * `AddonProviderFactory` for those, which asks main.
  */
 export class RemoteAddonProvider extends AddonProvider {
   private readonly _adPageParams?: AdPageOptions;
@@ -201,13 +201,8 @@ export class RemoteAddonProvider extends AddonProvider {
     return this.call("getAddonIdsByFingerprints", fingerprints);
   }
 
-  /** Async, unlike the base method: see `AddonProviderFactory.shouldMigrate` */
-  public shouldMigrateAsync(addon: Addon): Promise<boolean> {
-    return this.call("shouldMigrate", addon);
-  }
-
   public override shouldMigrate(): boolean {
-    throw new Error(`${this.name} runs in main, use AddonProviderFactory.shouldMigrate`);
+    throw new Error(`${this.name} runs in main, where the addons are migrated`);
   }
 
   public override isValidAddonUri(): boolean {

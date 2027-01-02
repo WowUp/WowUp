@@ -4,7 +4,7 @@ import { Injectable } from "@angular/core";
 import { nanoid } from "nanoid";
 
 import { getEnumName, getWowClientGroupForType } from "wowup-lib-core";
-import { AddonStorageService } from "../storage/addon-storage.service";
+import { AddonApiService } from "../api/addon-api.service";
 import { AddonService } from "./addon.service";
 import { Subject } from "rxjs";
 import { AddonInstallState } from "../../models/wowup/addon-install-state";
@@ -82,14 +82,14 @@ export class AddonBrokerService {
   public readonly addonInstall$ = this._addonInstallSrc.asObservable();
 
   public constructor(
-    private _addonStorage: AddonStorageService,
+    private _addonApiService: AddonApiService,
     private _addonService: AddonService,
     private _addonProviderFactory: AddonProviderFactory,
     private _electronService: ElectronService,
   ) {}
 
   public async getExportSummary(installation: WowInstallation): Promise<ExportSummary> {
-    const addons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
+    const addons = await this._addonApiService.getAllForInstallation(installation.id);
 
     // If an addon is ignored, ignore it.
     const addonCt = addons.filter((addon) => !this.addonIsIgnored(addon)).length;
@@ -110,7 +110,7 @@ export class AddonBrokerService {
       addons: [],
     };
 
-    let addons = await this._addonStorage.getAllForInstallationIdAsync(installation.id);
+    let addons = await this._addonApiService.getAllForInstallation(installation.id);
     addons = addons.filter((addon) => !this.addonIsIgnored(addon));
 
     for (const addon of addons) {

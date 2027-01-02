@@ -74,4 +74,14 @@ describe("WarcraftInstallationService", () => {
       expect(sentNames).toEqual([["World of Warcraft", "World of Warcraft"]]);
     });
   }
+
+  it("sends the list again only when main saved another game version", async () => {
+    sentNames = [];
+    await service.reloadGameVersions();
+    expect(sentNames).toEqual([]);
+
+    api.getAll.and.resolveTo([{ ...storedInstallation("one"), gameVersion: "12.1.7" }, storedInstallation("two")]);
+    await service.reloadGameVersions();
+    expect(sentNames).toEqual([["World of Warcraft", "World of Warcraft"]]);
+  });
 });

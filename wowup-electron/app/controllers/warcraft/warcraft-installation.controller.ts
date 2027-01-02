@@ -6,7 +6,6 @@ import {
   IPC_WARCRAFT_INSTALLATIONS_ADD,
   IPC_WARCRAFT_INSTALLATIONS_GET_ALL,
   IPC_WARCRAFT_INSTALLATIONS_IMPORT,
-  IPC_WARCRAFT_INSTALLATIONS_REFRESH_GAME_VERSIONS,
   IPC_WARCRAFT_INSTALLATIONS_REMOVE,
   IPC_WARCRAFT_INSTALLATIONS_REORDER,
   IPC_WARCRAFT_INSTALLATIONS_SET_ALL,
@@ -19,9 +18,11 @@ import { WarcraftInstallationService } from "../../services/warcraft/warcraft-in
 import { ipcHandle, IpcController } from "../ipc-controller";
 
 export class WarcraftInstallationController implements IpcController {
+  /** @param onRemoved told about a removed installation before the page is, so its addons are gone by then */
   public constructor(
     private readonly installationService: WarcraftInstallationService,
     private readonly discoveryService: InstallationDiscoveryService,
+    private readonly onRemoved: (installationId: string) => void,
   ) {}
 
   public register(): void {
@@ -32,9 +33,11 @@ export class WarcraftInstallationController implements IpcController {
     ipcHandle(IPC_WARCRAFT_INSTALLATIONS_ADD, (_evt, installation: WowInstallation) =>
       this.installationService.add(installation),
     );
-    ipcHandle(IPC_WARCRAFT_INSTALLATIONS_REMOVE, (_evt, installationId: string) =>
-      this.installationService.remove(installationId),
-    );
+    ipcHandle(IPC_WARCRAFT_INSTALLATIONS_REMOVE, (_evt, installationId: string) => {
+      const installations = this.installationService.remove(installationId);
+      this.onRemoved(installationId);
+      return installations;
+    });
     ipcHandle(IPC_WARCRAFT_INSTALLATIONS_UPDATE, (_evt, installation: WowInstallation) =>
       this.installationService.update(installation),
     );
@@ -45,7 +48,6 @@ export class WarcraftInstallationController implements IpcController {
       this.installationService.setSelected(installationId),
     );
     ipcHandle(IPC_WARCRAFT_INSTALLATIONS_IMPORT, () => this.discoveryService.importInstallations());
-    ipcHandle(IPC_WARCRAFT_INSTALLATIONS_REFRESH_GAME_VERSIONS, () => this.discoveryService.refreshGameVersions());
     ipcHandle(IPC_WARCRAFT_INSTALLATIONS_SHOW_FOLDER, (_evt, installationId: string) => {
       const installation = this.installationService.getAll().find((inst) => inst.id === installationId);
       if (!installation) {

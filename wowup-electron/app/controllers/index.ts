@@ -5,19 +5,29 @@ import * as log from "electron-log/main";
 import * as fsp from "fs/promises";
 import * as Handlebars from "handlebars";
 import * as path from "path";
+import { Addon } from "wowup-lib-core";
 
+import { getShell } from "../../../wowup-shell/contract/shell-api";
 import { AddonController } from "./addon.controller";
 import { AddonProviderController } from "./addon-provider.controller";
 import { AddonProviderRegistry } from "../services/addon-providers/addon-provider-registry";
 import { AddonInstallController } from "./addon-install.controller";
+import { AddonMaintenanceController } from "./addon-maintenance.controller";
+import { AddonUpdateController } from "./addon-update.controller";
 import { AddonSyncController } from "./scan/addon-sync.controller";
 import { AddonInstallService } from "../services/addons/addon-install.service";
+import { AddonDependencies } from "../services/addons/addon-dependencies";
+import { AddonInstallQueue, AddonInstallQueueHost } from "../services/addons/addon-install-queue";
 import { AddonInstaller } from "../services/addons/addon-installer";
 import { UserProviderState } from "../services/addon-providers/addon-provider-registry";
 import { prepareDownloadsFolder } from "../services/download/downloads-folder";
 import { downloadFile } from "../services/download/file-download";
+import { AddonMaintenanceService } from "../services/addons/addon-maintenance.service";
+import { AddonProviderChanger } from "../services/addons/addon-provider-changer";
 import { AddonRepository } from "../services/addons/addon-repository";
 import { AddonSyncService } from "../services/addons/addon-sync.service";
+import { AddonUpdateCounter } from "../services/addons/addon-update-counter";
+import { AddonUpdateService } from "../services/addons/addon-update.service";
 import { WowUpDataAddonService } from "../services/addons/wowup-data-addon.service";
 import { WtfService } from "../services/wtf/wtf.service";
 import { WtfController } from "./wtf.controller";
@@ -33,10 +43,14 @@ import {
 } from "../file.utils";
 import { AddonFolderService } from "../services/warcraft/addon-folder.service";
 import {
+  ADDON_MIGRATION_VERSION_KEY,
   ADDON_PROVIDERS_KEY,
   BLIZZARD_AGENT_PATH_KEY,
+  IPC_ADDON_INSTALL_EVENT,
   IPC_ADDON_SCAN_EVENT,
   IPC_ADDON_SYNC_EVENT,
+  IPC_ADDON_UPDATE_COUNTS_EVENT,
+  IPC_ADDONS_REMOVED_EVENT,
   USE_SYMLINK_MODE_PREFERENCE_KEY,
 } from "../../src/common/constants";
 import { MenuConfig } from "../../src/common/wowup/models";
@@ -118,6 +132,16 @@ async function getBlizzardAgentPath(warcraftPlatform: WarcraftPlatform, preferen
 
 /** The leftovers are from earlier runs, so a second window must not delete what this one is downloading */
 let downloadsPrepared = false;
+
+/** One for the whole app, a new window takes over what is still queued instead of starting its own */
+let installQueue: AddonInstallQueue | undefined;
+/**
+ * The last providers built. Installs use these rather than the controller's, which has none from the
+ * window closing until a new page has sent its config, while the queue carries on.
+ */
+let latestProviders: AddonProviderRegistry | undefined;
+/** The upkeep of the saved addons, once per app start: a reloaded page or a new window waits for the same run */
+let startupMaintenance: Promise<void> | undefined;
 
 /**
  * Composition root for the main process.
@@ -219,7 +243,7 @@ export function registerControllers(deps: ControllerDeps): void {
   });
 
   const installer = new AddonInstaller({
-    getProviders: () => providerController.registry,
+    getProviders: () => latestProviders,
     installService,
     applySync: (request) => syncService.applySync(request),
     download: (options) => downloadFile(options, { net, log }),
@@ -229,6 +253,14 @@ export function registerControllers(deps: ControllerDeps): void {
     downloadsFolderPath,
     removeFile,
     delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log,
+  });
+
+  const dependencies = new AddonDependencies({
+    getProviders: () => latestProviders,
+    getInstallations: () => installationService.getAll(),
+    getInstalledAddons: (installationId) => addonRepository.getAllForInstallation(installationId),
+    newId: () => randomUUID(),
     log,
   });
 
@@ -261,6 +293,93 @@ export function registerControllers(deps: ControllerDeps): void {
     update.catch((e) => log.error("[WowUpDataAddon] update failed", e));
   };
 
+  const installQueueHost: AddonInstallQueueHost = {
+    installer,
+    dependencies,
+    saveAddon: (addon) => addonRepository.saveAll([addon]),
+    onEvent: (event) => {
+      // The window can close mid-install; the install still finishes, there's just no one to tell
+      if (!deps.window.isDestroyed()) {
+        deps.window.webContents.send(IPC_ADDON_INSTALL_EVENT, event);
+      }
+    },
+    onInstalled: (installationId) => {
+      if (installationId) {
+        updateDataAddon([installationId]);
+      }
+    },
+    log,
+  };
+  if (installQueue) {
+    installQueue.connect(installQueueHost);
+  } else {
+    installQueue = new AddonInstallQueue(installQueueHost);
+  }
+
+  const queue = installQueue;
+  /** For removals the page didn't ask for one by one; what it removes itself is in that call's answer */
+  const sendAddonsRemoved = (addons: Addon[]) => {
+    if (!deps.window.isDestroyed()) {
+      deps.window.webContents.send(IPC_ADDONS_REMOVED_EVENT, addons);
+    }
+  };
+  const providerChanger = new AddonProviderChanger({
+    repository: addonRepository,
+    getInstallations: () => installationService.getAll(),
+    getProviders: () => latestProviders,
+    install: (request) => queue.install(request),
+    forget: async (addon) => {
+      const { removedAddons } = await installService.removeAddon({
+        addon,
+        removeDependencies: false,
+        removeDirectories: false,
+      });
+      sendAddonsRemoved(removedAddons);
+      if (addon.installationId) {
+        updateDataAddon([addon.installationId]);
+      }
+    },
+    newId: () => randomUUID(),
+  });
+  const maintenanceService = new AddonMaintenanceService({
+    repository: addonRepository,
+    getInstallations: () => installationService.getAll(),
+    getProviders: () => latestProviders,
+    scan: (installationId) => syncService.scan({ installationId, save: false }),
+    getTocs: (installationId, folderNames) => installedAddonsService.getTocs(installationId, folderNames),
+    appVersion: getShell().bundle.version,
+    getMigratedVersion: () => deps.preferenceStore.get(ADDON_MIGRATION_VERSION_KEY),
+    setMigratedVersion: (version) => deps.preferenceStore.set(ADDON_MIGRATION_VERSION_KEY, version),
+    onRemoved: sendAddonsRemoved,
+    log,
+  });
+  const updateService = new AddonUpdateService({
+    syncAll: async () => {
+      await syncService.syncAll();
+      updateDataAddon();
+    },
+    getAutoUpdateAddons: () => addonRepository.getAutoUpdateEnabled(),
+    refreshGameVersions: () => discoveryService.refreshGameVersions(),
+    getInstallations: () => installationService.getAll(),
+    install: (request) => queue.install(request),
+    log,
+  });
+  const updateCounter = new AddonUpdateCounter({
+    getAddons: () => addonRepository.getAll(),
+    // The store's own event, so it doesn't matter which service saved. Not onDidAnyChange,
+    // which reads the whole file again after every write.
+    onStoreChange: (listener) => {
+      deps.addonStore.events.on("change", listener);
+      return () => deps.addonStore.events.off("change", listener);
+    },
+    onCounts: (counts) => {
+      if (!deps.window.isDestroyed()) {
+        deps.window.webContents.send(IPC_ADDON_UPDATE_COUNTS_EVENT, counts);
+      }
+    },
+    log,
+  });
+
   const wtfService = new WtfService({
     getInstallations: () => installationService.getAll(),
     backupRoot: path.join(app.getPath("userData"), "wtf_backups"),
@@ -289,39 +408,45 @@ export function registerControllers(deps: ControllerDeps): void {
   // The overwolf flavor renders its ad through the overwolf sdk.
   const adView = AppEnv.buildFlavor === "wago" ? new WagoAdViewService(deps.window) : undefined;
 
-  const providerController = new AddonProviderController(
-    (config) =>
-      new AddonProviderRegistry({
-        config,
-        // Chromium's network stack, so proxies and certificates work as they did for the renderer
-        fetch: (url, init) => net.fetch(url, init),
-        installId: getInstallId(),
-        platform: process.platform,
-        getAddonFolderPath: (installation) => addonFolderService.getAddonFolderPath(installation),
-        listTocFiles: (dirPath) => tocService.listTocFiles(dirPath),
-        parseToc: (tocPath) => tocService.parse(tocPath),
-        getLatestDirUpdateTime: (dirPath) => getLastModifiedFileDate(dirPath),
-        newId: () => randomUUID(),
-        getSecret: (key) => deps.sensitiveStore.get(key),
-        onSecretChange: (key, listener) => deps.sensitiveStore.onDidChange(key, (value) => listener(value)),
-        onWagoToken: (listener) => wagoHandler.onToken(listener),
-        onPowerResume: (listener) => {
-          powerMonitor.on("resume", listener);
-          return () => powerMonitor.off("resume", listener);
-        },
-        reloadAd: () => adView?.reload(),
-        // The renderer saves these (WowUpService.setAddonProviderState); main only reads them
-        getUserProviderStates: () => (deps.preferenceStore.get(ADDON_PROVIDERS_KEY) as UserProviderState[]) ?? [],
-        log,
-      }),
-  );
+  const providerController = new AddonProviderController((config) => {
+    latestProviders = new AddonProviderRegistry({
+      config,
+      // Chromium's network stack, so proxies and certificates work as they did for the renderer
+      fetch: (url, init) => net.fetch(url, init),
+      installId: getInstallId(),
+      platform: process.platform,
+      getAddonFolderPath: (installation) => addonFolderService.getAddonFolderPath(installation),
+      listTocFiles: (dirPath) => tocService.listTocFiles(dirPath),
+      parseToc: (tocPath) => tocService.parse(tocPath),
+      getLatestDirUpdateTime: (dirPath) => getLastModifiedFileDate(dirPath),
+      newId: () => randomUUID(),
+      getSecret: (key) => deps.sensitiveStore.get(key),
+      onSecretChange: (key, listener) => deps.sensitiveStore.onDidChange(key, (value) => listener(value)),
+      onWagoToken: (listener) => wagoHandler.onToken(listener),
+      onPowerResume: (listener) => {
+        powerMonitor.on("resume", listener);
+        return () => powerMonitor.off("resume", listener);
+      },
+      reloadAd: () => adView?.reload(),
+      // The renderer saves these (WowUpService.setAddonProviderState); main only reads them
+      getUserProviderStates: () => (deps.preferenceStore.get(ADDON_PROVIDERS_KEY) as UserProviderState[]) ?? [],
+      log,
+    });
+    return latestProviders;
+  });
 
   const controllers: IpcController[] = [
     new AddonController(addonRepository),
     providerController,
-    new AddonInstallController(installer, installService, (installationIds) => updateDataAddon(installationIds)),
+    new AddonMaintenanceController(maintenanceService, () => (startupMaintenance ??= maintenanceService.runStartup())),
+    new AddonInstallController(queue, dependencies, installService, providerChanger, (installationIds) =>
+      updateDataAddon(installationIds),
+    ),
+    new AddonUpdateController(updateService, updateCounter),
     new WarcraftController(warcraftPlatform, installedAddonsService, pathExists),
-    new WarcraftInstallationController(installationService, discoveryService),
+    new WarcraftInstallationController(installationService, discoveryService, (installationId) =>
+      maintenanceService.forgetInstallation(installationId),
+    ),
     new WtfController(wtfService),
     new AddonSyncController(
       syncService,

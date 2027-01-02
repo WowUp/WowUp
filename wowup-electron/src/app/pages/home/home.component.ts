@@ -1,5 +1,5 @@
 import { from, of, Subject, Subscription } from "rxjs";
-import { catchError, filter, first, map, switchMap, takeUntil, tap } from "rxjs/operators";
+import { catchError, filter, first, switchMap, takeUntil, tap } from "rxjs/operators";
 
 import { AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy } from "@angular/core";
 import { MatSnackBar } from "@angular/material/snack-bar";
@@ -22,6 +22,7 @@ import { AddonInstallState } from "../../models/wowup/addon-install-state";
 import { AddonUpdateEvent } from "../../models/wowup/addon-update-event";
 import { ElectronService } from "../../services";
 import { AddonService, ScanUpdate, ScanUpdateType } from "../../services/addons/addon.service";
+import { AddonMaintenanceApiService } from "../../services/api/addon-maintenance-api.service";
 import { DialogFactory } from "../../services/dialog/dialog.factory";
 import { SessionService } from "../../services/session/session.service";
 import { SnackbarService } from "../../services/snackbar/snackbar.service";
@@ -30,7 +31,6 @@ import { WowUpService } from "../../services/wowup/wowup.service";
 
 import { WowUpProtocolService } from "../../services/wowup/wowup-protocol.service";
 import { getProtocol } from "../../utils/string.utils";
-import { WowInstallation } from "wowup-lib-core";
 
 @Component({
   selector: "app-home",
@@ -65,6 +65,7 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
     private _warcraftInstallationService: WarcraftInstallationService,
     private _dialogFactory: DialogFactory,
     private _wowUpProtocolService: WowUpProtocolService,
+    private _addonMaintenanceApiService: AddonMaintenanceApiService,
   ) {
     const wowInstalledSub = this._warcraftInstallationService.wowInstallations$.subscribe((installations) => {
       this.hasWowClient = installations.length > 0;
@@ -116,9 +117,7 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
     this._warcraftInstallationService.wowInstallations$
       .pipe(
         first(),
-        switchMap((installations) => {
-          return from(this.migrateAddons(installations)).pipe(map(() => installations));
-        }),
+        switchMap(() => from(this.maintainAddons())),
       )
       .subscribe(() => {
         this.appReady = true;
@@ -154,32 +153,18 @@ export class HomeComponent implements AfterViewInit, OnDestroy {
     this._appUpdateInterval = undefined;
   }
 
-  private async migrateAddons(installations: WowInstallation[]) {
-    const shouldDeepMigrate = await this._wowupService.shouldMigrateAddons();
-    if (!installations || installations.length === 0) {
-      return installations;
-    }
-
-    if (!shouldDeepMigrate) {
-      return installations;
-    }
-
-    this.preloadSpinnerKey = "PAGES.HOME.MIGRATING_ADDONS";
-    this.detectChanges();
-
-    console.log("Migrating addons");
-
+  /** Main's upkeep of the saved addons, which the pages wait for. It must not keep the app from opening. */
+  private async maintainAddons(): Promise<void> {
     try {
-      for (const installation of installations) {
-        await this._addonService.migrateDeep(installation);
+      if (await this._addonMaintenanceApiService.needsMigration()) {
+        this.preloadSpinnerKey = "PAGES.HOME.MIGRATING_ADDONS";
+        this.detectChanges();
       }
 
-      await this._wowupService.setMigrationVersion();
+      await this._addonMaintenanceApiService.runStartup();
     } catch (e) {
-      console.error(`Failed to migrate addons`, e);
+      console.error(`Failed to maintain the saved addons`, e);
     }
-
-    return installations;
   }
 
   private detectChanges = () => {

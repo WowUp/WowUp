@@ -73,6 +73,10 @@ export class AddonInstaller {
       throw new Error(`Addon provider not found: ${addon.providerName ?? ""}`);
     }
 
+    if (!addon.downloadUrl) {
+      throw new Error(`Addon has no download url: ${addon.name}`);
+    }
+
     onPhase("downloading");
     const zipFilePath = await this.download(addon, installation, provider, onPhase);
     try {
