@@ -42,6 +42,7 @@ export interface AppOptions {
 }
 
 export interface MenuConfig {
+  appImagePrompt: { message: string; add: string; skip: string };
   editLabel: string;
   viewLabel: string;
   zoomOutLabel: string;

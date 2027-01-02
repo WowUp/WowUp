@@ -49,6 +49,11 @@
   },
   "APP": {
     "APP_MENU": {
+      "APPIMAGE": {
+        "ADD": "Ajouter aux applications",
+        "MESSAGE": "Ajouter {name} au menu des applications ?",
+        "SKIP": "Ignorer"
+      },
       "EDIT": {
         "COPY": "Copier",
         "CUT": "Couper",

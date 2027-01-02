@@ -4,7 +4,7 @@ import * as log from "electron-log/main";
 import { find } from "lodash";
 import minimist = require("minimist");
 import { arch as osArch, release as osRelease, type as osType } from "os";
-import { join } from "path";
+import { basename, join } from "path";
 import { pathToFileURL } from "url";
 import { inspect } from "util";
 
@@ -37,7 +37,7 @@ import {
   WOWUP_LOGO_FILENAME,
   WOWUP_LOGO_FILENAME_CF,
 } from "../src/common/constants";
-import { AppOptions } from "../src/common/wowup/models";
+import { AppOptions, MenuConfig } from "../src/common/wowup/models";
 import { createAppMenu } from "./app-menu";
 import { appUpdater } from "./app-updater";
 import { wagoHandler } from "./wago-handler";
@@ -53,6 +53,7 @@ import { getAssetPath, getBundleDir, getPreloadPath, getRendererIndexPath } from
 
 import { validateGpuCache } from "./utils/gpu-cache-buster";
 import { AppEnv } from "./env/environment";
+import { offerAppImageMenu } from "./services/appimage-menu";
 
 // Started by the wowup-shell bootstrap, which has already set up logging, taken the single instance lock and
 // registered the protocol handler.
@@ -115,6 +116,7 @@ log.info("USER_AGENT", USER_AGENT);
 let appIsQuitting = false;
 let win: BrowserWindow | null = null;
 let loadFailCount = 0;
+let appImageMenuChecked = false;
 
 initializeDefaultPreferences();
 
@@ -321,15 +323,34 @@ function createWindow(): BrowserWindow {
     windowOptions.frame = false;
   }
 
-  // Attempt to fix the missing icon issue on Ubuntu
+  const logo = getAssetPath(AppEnv.buildFlavor === "ow" ? WOWUP_LOGO_FILENAME_CF : WOWUP_LOGO_FILENAME);
   if (platform.isLinux) {
-    windowOptions.icon = getAssetPath(AppEnv.buildFlavor === "ow" ? WOWUP_LOGO_FILENAME_CF : WOWUP_LOGO_FILENAME);
+    windowOptions.icon = logo;
   }
 
   windowState.applyWindowBoundsToConfig(windowOptions);
 
   // Create the browser window.
-  win = new BrowserWindow(windowOptions);
+  const window = new BrowserWindow(windowOptions);
+  win = window;
+
+  function offerLauncher({ message, add, skip }: MenuConfig["appImagePrompt"]): void {
+    if (appImageMenuChecked) return;
+    appImageMenuChecked = true;
+    const name = AppEnv.buildFlavor === "ow" ? "WowUp-CF" : "WowUp";
+    void offerAppImageMenu(basename(process.execPath), app.getPath("userData"), logo, async () => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        title: name,
+        message,
+        buttons: [add, skip],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      return response === 0;
+    }).catch((err) => log.warn("Could not register the AppImage launcher", err));
+  }
+
   windowState.trackWindowPlacement(win);
 
   windowState.restoreMainWindowBounds(win);
@@ -339,6 +360,12 @@ function createWindow(): BrowserWindow {
   initializeStoreIpcHandlers();
   registerControllers({
     window: win,
+    onMenuReady: ({ appImagePrompt }) => {
+      if (!platform.isLinux || !app.isPackaged) return;
+      // Translated menu labels can arrive before or after the first visible window.
+      if (window.isVisible()) offerLauncher(appImagePrompt);
+      else window.once("show", () => offerLauncher(appImagePrompt));
+    },
     addonStore: getAddonStore(),
     preferenceStore: getPreferenceStore(),
     sensitiveStore: getSensitiveStore(),

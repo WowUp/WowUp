@@ -49,6 +49,11 @@
   },
   "APP": {
     "APP_MENU": {
+      "APPIMAGE": {
+        "ADD": "Legg til i programmer",
+        "MESSAGE": "Vil du legge til {name} i programmenyen?",
+        "SKIP": "Hopp over"
+      },
       "EDIT": {
         "COPY": "Kopier",
         "CUT": "Klipp ut",

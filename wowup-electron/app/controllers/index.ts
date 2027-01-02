@@ -39,6 +39,7 @@ import {
   IPC_ADDON_SYNC_EVENT,
   USE_SYMLINK_MODE_PREFERENCE_KEY,
 } from "../../src/common/constants";
+import { MenuConfig } from "../../src/common/wowup/models";
 import { WagoAdsController } from "./wago-ads.controller";
 import { IpcController } from "./ipc-controller";
 import { AppController } from "./app.controller";
@@ -72,6 +73,7 @@ import { wagoHandler } from "../wago-handler";
 
 export interface ControllerDeps {
   window: BrowserWindow;
+  onMenuReady: (config: MenuConfig) => void;
   addonStore: Store;
   preferenceStore: Store;
   sensitiveStore: Store;
@@ -331,7 +333,7 @@ export function registerControllers(deps: ControllerDeps): void {
     new MetricsController(metricsService),
     new AppController(takePendingOpenUrls, log, () => dataAddonService.whenIdle()),
     new WindowController(deps.window, deps.preferenceStore),
-    new MenuController(deps.window),
+    new MenuController(deps.window, deps.onMenuReady),
     new PushController(),
   ];
 

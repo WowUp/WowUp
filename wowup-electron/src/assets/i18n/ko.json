@@ -49,6 +49,11 @@
   },
   "APP": {
     "APP_MENU": {
+      "APPIMAGE": {
+        "ADD": "애플리케이션에 추가",
+        "MESSAGE": "애플리케이션 메뉴에 {name} 바로가기를 추가하시겠습니까?",
+        "SKIP": "건너뛰기"
+      },
       "EDIT": {
         "COPY": "Copy",
         "CUT": "Cut",

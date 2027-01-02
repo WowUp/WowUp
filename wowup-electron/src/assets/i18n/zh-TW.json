@@ -49,6 +49,11 @@
   },
   "APP": {
     "APP_MENU": {
+      "APPIMAGE": {
+        "ADD": "加入應用程式",
+        "MESSAGE": "要將 {name} 加入應用程式選單嗎？",
+        "SKIP": "略過"
+      },
       "EDIT": {
         "COPY": "複製",
         "CUT": "剪下",
