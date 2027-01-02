@@ -2,23 +2,22 @@ import { enableProdMode } from "@angular/core";
 import { platformBrowserDynamic } from "@angular/platform-browser-dynamic";
 
 import { AppModule } from "./app/app.module";
+import { writeLog } from "./app/utils/log.utils";
 import { AppConfig } from "./environments/environment";
 
 if (AppConfig.production) {
   enableProdMode();
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
 console.log = function (message?: any, ...optionalParams: any[]) {
-  window.log.info(message, ...optionalParams);
+  writeLog(window.log.info, [message, ...optionalParams]);
 };
 console.warn = function (message?: any, ...optionalParams: any[]) {
-  window.log.warn(message, ...optionalParams);
+  writeLog(window.log.warn, [message, ...optionalParams]);
 };
 console.error = function (message?: any, ...optionalParams: any[]) {
-  window.log.error(message, ...optionalParams);
+  writeLog(window.log.error, [message, ...optionalParams]);
 };
-/* eslint-enable @typescript-eslint/no-unsafe-argument */
 
 platformBrowserDynamic()
   .bootstrapModule(AppModule, {

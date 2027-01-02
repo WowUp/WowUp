@@ -1,5 +1,4 @@
 import { Injectable } from "@angular/core";
-import { IpcRendererEvent } from "electron";
 
 import { IPC_ADDON_INSTALL, IPC_ADDON_INSTALL_PROGRESS, IPC_ADDON_REMOVE } from "../../../common/constants";
 import {
@@ -24,17 +23,16 @@ export class AddonInstallApiService {
     request: InstallAddonRequest,
     onPhase: (phase: AddonInstallPhase) => void,
   ): Promise<InstalledAddonFile> {
-    const listener = (_evt: IpcRendererEvent, progress: AddonInstallProgress) => {
+    const unsubscribe = this._electronService.on(IPC_ADDON_INSTALL_PROGRESS, (progress: AddonInstallProgress) => {
       if (progress.addonId === request.addon.id) {
         onPhase(progress.phase);
       }
-    };
+    });
 
-    this._electronService.on(IPC_ADDON_INSTALL_PROGRESS, listener);
     try {
       return await this._electronService.invoke(IPC_ADDON_INSTALL, request);
     } finally {
-      this._electronService.off(IPC_ADDON_INSTALL_PROGRESS, listener);
+      unsubscribe();
     }
   }
 

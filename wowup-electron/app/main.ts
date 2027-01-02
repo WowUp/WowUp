@@ -307,16 +307,13 @@ function createWindow(): BrowserWindow {
     titleBarStyle: "hidden",
     webPreferences: {
       preload: getPreloadPath(),
-      nodeIntegration: true,
-      contextIsolation: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      // The preload requires electron-log from the shell's node_modules, which a sandboxed one can't
+      sandbox: false,
       allowRunningInsecureContent: argv.serve,
       webSecurity: false,
-      additionalArguments: [
-        `--log-path=${LOG_PATH}`,
-        `--user-data-path=${app.getPath("userData")}`,
-        `--base-bg-color=${getBackgroundColor()}`,
-        `--install-id=${getInstallId()}`,
-      ],
+      additionalArguments: [`--base-bg-color=${getBackgroundColor()}`, `--install-id=${getInstallId()}`],
       webviewTag: true,
     },
     show: false,
@@ -396,7 +393,6 @@ function createWindow(): BrowserWindow {
   win.webContents.on("will-attach-webview", (evt, webPreferences) => {
     log.debug("will-attach-webview");
 
-    webPreferences.additionalArguments = [`--log-path=${LOG_PATH}`];
     webPreferences.contextIsolation = true;
     webPreferences.plugins = false;
     webPreferences.webgl = false;

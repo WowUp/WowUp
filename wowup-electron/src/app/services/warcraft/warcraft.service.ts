@@ -1,4 +1,3 @@
-import * as path from "path";
 import { BehaviorSubject } from "rxjs";
 import { filter, map } from "rxjs/operators";
 
@@ -7,10 +6,9 @@ import { Injectable } from "@angular/core";
 import * as constants from "../../../common/constants";
 import { SelectItem } from "../../models/wowup/select-item";
 import { getEnumName, getEnumList } from "wowup-lib-core";
-import { FileService } from "../files/file.service";
 import { WarcraftApiService } from "../api/warcraft-api.service";
-import { AddonFolder, WowClientType } from "wowup-lib-core";
-import { InstalledProduct, WowInstallation } from "wowup-lib-core";
+import { AddonFolder, Toc, WowClientType } from "wowup-lib-core";
+import { InstalledProduct } from "wowup-lib-core";
 
 @Injectable({
   providedIn: "root",
@@ -43,10 +41,7 @@ export class WarcraftService {
     }),
   );
 
-  public constructor(
-    private readonly _warcraftApiService: WarcraftApiService,
-    private readonly _fileService: FileService,
-  ) {}
+  public constructor(private readonly _warcraftApiService: WarcraftApiService) {}
 
   public getExecutableName(clientType: WowClientType): Promise<string> {
     return this._warcraftApiService.getExecutableName(clientType);
@@ -56,52 +51,26 @@ export class WarcraftService {
     return this._warcraftApiService.getExecutableExtension();
   }
 
-  public async isWowApplication(appPath: string): Promise<boolean> {
-    const pathExists = await this._fileService.pathExists(appPath);
-    if (!pathExists) {
-      return false;
-    }
-
-    const fileName = path.basename(appPath);
-    return this._warcraftApiService.isWowApplication(fileName);
+  /** Whether the file the user picked is there and is a World of Warcraft client */
+  public isWowApplication(appPath: string): Promise<boolean> {
+    return this._warcraftApiService.isWowApplication(appPath);
   }
 
   public getAllClientTypes(): WowClientType[] {
     return [...this._allClientTypes];
   }
 
-  public getProductLocation(
-    clientType: WowClientType,
-    installedProducts: Map<WowClientType, InstalledProduct>,
-  ): string {
-    const clientLocation = installedProducts.get(clientType);
-    return clientLocation?.location ?? "";
+  public listAddons(installationId: string): Promise<AddonFolder[]> {
+    return this._warcraftApiService.listAddons(installationId);
   }
 
-  public getInstalledProducts(blizzardAgentPath: string): Promise<Map<WowClientType, InstalledProduct>> {
-    return this._warcraftApiService.getInstalledProducts(blizzardAgentPath);
+  /** The toc each of these addon folders loads on this installation's client */
+  public getAddonTocs(installationId: string, folderNames: string[]): Promise<Toc[]> {
+    return this._warcraftApiService.getAddonTocs(installationId, folderNames);
   }
 
-  public getAddonFolderPath(installation: WowInstallation): string {
-    const installDir = path.dirname(installation.location);
-    return path.join(installDir, constants.WOW_INTERFACE_FOLDER_NAME, constants.WOW_ADDON_FOLDER_NAME);
-  }
-
-  public async listAddons(installation: WowInstallation, scanSymlinks = false): Promise<AddonFolder[]> {
-    if (!installation) {
-      return [];
-    }
-
-    const addonFolderPath = this.getAddonFolderPath(installation);
-    return this._warcraftApiService.listAddons(addonFolderPath, scanSymlinks);
-  }
-
-  public getAddonFolder(addonFolderPath: string, dir: string): Promise<AddonFolder | undefined> {
-    return this._warcraftApiService.getAddonFolder(addonFolderPath, dir);
-  }
-
-  public getBlizzardAgentPath(): Promise<string> {
-    return this._warcraftApiService.getBlizzardAgentPath();
+  public showAddonFolder(installationId: string, folderName: string): Promise<void> {
+    return this._warcraftApiService.showAddonFolder(installationId, folderName);
   }
 
   public getClientTypeForBinary(binaryPath: string): Promise<WowClientType> {

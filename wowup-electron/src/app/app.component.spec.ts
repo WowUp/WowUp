@@ -21,7 +21,6 @@ import { FileService } from "./services/files/file.service";
 import { SessionService } from "./services/session/session.service";
 import { PreferenceStorageService } from "./services/storage/preference-storage.service";
 import { WarcraftInstallationService } from "./services/warcraft/warcraft-installation.service";
-import { WowUpAddonService } from "./services/wowup/wowup-addon.service";
 import { WowUpService } from "./services/wowup/wowup.service";
 import { ZoomService } from "./services/zoom/zoom.service";
 import { AddonProviderFactory } from "./services/addons/addon.provider.factory";
@@ -35,21 +34,12 @@ describe("AppComponent", () => {
   let fileServiceSpy: FileService;
   let analyticsServiceSpy: AnalyticsService;
   let preferenceStorageSpy: PreferenceStorageService;
-  let wowUpAddonServiceSpy: WowUpAddonService;
   let warcraftInstallationService: WarcraftInstallationService;
   let zoomService: ZoomService;
   let addonProviderService: any;
 
   beforeEach(async () => {
     mockPreload();
-
-    wowUpAddonServiceSpy = jasmine.createSpyObj(
-      "WowUpAddonService",
-      ["updateForClientType", "updateForAllClientTypes"],
-      {
-        persistUpdateInformationToWowUpAddon: () => {},
-      },
-    );
 
     addonServiceSpy = jasmine.createSpyObj("AddonService", ["processAutoUpdates", "syncAllClients"], {
       syncError$: new Subject(),
@@ -69,7 +59,8 @@ describe("AppComponent", () => {
 
     zoomService = jasmine.createSpyObj("ZoomService", [""], {});
 
-    electronServiceSpy = jasmine.createSpyObj("ElectronService", ["invoke", "on", "off"], {
+    electronServiceSpy = jasmine.createSpyObj("ElectronService", ["invoke", "on"], {
+      bundleUpdate$: new Observable(),
       appOptions: { quit: null },
       getAppOptions: () => Promise.resolve({}),
       powerMonitor$: new Observable(),
@@ -122,7 +113,6 @@ describe("AppComponent", () => {
             { provide: FileService, useValue: fileServiceSpy },
             { provide: AnalyticsService, useValue: analyticsServiceSpy },
             { provide: PreferenceStorageService, useValue: preferenceStorageSpy },
-            { provide: WowUpAddonService, useValue: wowUpAddonServiceSpy },
             { provide: WarcraftInstallationService, useValue: warcraftInstallationService },
             { provide: ZoomService, useValue: zoomService },
             { provide: AddonProviderFactory, useValue: addonProviderService },

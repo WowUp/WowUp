@@ -13,7 +13,7 @@ export class PushService {
   public readonly addonUpdate$ = this._addonUpdateSrc.asObservable();
 
   public constructor(private _electronService: ElectronService) {
-    this._electronService.onRendererEvent(IPC_PUSH_NOTIFICATION, (evt, data: PushNotification<any>) => {
+    this._electronService.on(IPC_PUSH_NOTIFICATION, (data: PushNotification<any>) => {
       try {
         this.parsePushNotification(data);
       } catch (e) {

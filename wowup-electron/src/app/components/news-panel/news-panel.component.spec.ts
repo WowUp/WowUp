@@ -22,7 +22,7 @@ describe("NewsPanelComponent", () => {
 
   beforeEach(async () => {
     electronService = jasmine.createSpyObj("ElectronService", [""], {
-      onRendererEvent: () => undefined,
+      on: () => () => undefined,
     });
 
     newsService = jasmine.createSpyObj("NewsService", [""], {

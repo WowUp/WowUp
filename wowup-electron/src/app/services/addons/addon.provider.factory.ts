@@ -145,30 +145,6 @@ export class AddonProviderFactory {
     return providers;
   }
 
-  public getBatchAddonProviders(): AddonProvider[] {
-    const providers: AddonProvider[] = [];
-
-    this._providerMap.forEach((ap) => {
-      if (ap.enabled && ap.canBatchFetch) {
-        providers.push(ap);
-      }
-    });
-
-    return providers;
-  }
-
-  public getStandardAddonProviders(): AddonProvider[] {
-    const providers: AddonProvider[] = [];
-
-    this._providerMap.forEach((ap) => {
-      if (ap.enabled && !ap.canBatchFetch) {
-        providers.push(ap);
-      }
-    });
-
-    return providers;
-  }
-
   public getAdRequiredProviders(): AddonProvider[] {
     const providers: AddonProvider[] = [];
 

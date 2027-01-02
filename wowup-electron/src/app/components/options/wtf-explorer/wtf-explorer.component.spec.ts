@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ElectronService } from "../../../services";
 import { WarcraftInstallationService } from "../../../services/warcraft/warcraft-installation.service";
 import { WarcraftService } from "../../../services/warcraft/warcraft.service";
-import { WtfService } from "../../../services/wtf/wtf.service";
+import { WtfApiService } from "../../../services/api/wtf-api.service";
 import { getStandardImports } from "../../../tests/test-helpers";
 
 import { WtfExplorerComponent } from "./wtf-explorer.component";
@@ -13,13 +13,13 @@ describe("WtfExplorerComponent", () => {
   let electronService: ElectronService;
   let warcraftService: WarcraftService;
   let warcraftInstallationService: WarcraftInstallationService;
-  let wtfService: WtfService;
+  let wtfApiService: WtfApiService;
 
   beforeEach(async () => {
     electronService = jasmine.createSpyObj("ElectronService", [""], {});
     warcraftService = jasmine.createSpyObj("WarcraftService", [""], {});
     warcraftInstallationService = jasmine.createSpyObj("WarcraftInstallationService", [""], {});
-    wtfService = jasmine.createSpyObj("WtfService", [""], {});
+    wtfApiService = jasmine.createSpyObj("WtfApiService", [""], {});
 
     await TestBed.configureTestingModule({
       declarations: [WtfExplorerComponent],
@@ -31,7 +31,7 @@ describe("WtfExplorerComponent", () => {
             { provide: ElectronService, useValue: electronService },
             { provide: WarcraftService, useValue: warcraftService },
             { provide: WarcraftInstallationService, useValue: warcraftInstallationService },
-            { provide: WtfService, useValue: wtfService },
+            { provide: WtfApiService, useValue: wtfApiService },
           ],
         },
       })

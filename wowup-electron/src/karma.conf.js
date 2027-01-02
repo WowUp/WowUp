@@ -37,10 +37,9 @@ module.exports = function (config) {
         flags: ["--remote-debugging-port=9222"],
         browserWindowOptions: {
           webPreferences: {
-            nodeIntegration: true,
-            nodeIntegrationInSubFrames: true,
+            nodeIntegration: false,
             allowRunningInsecureContent: true,
-            contextIsolation: false,
+            contextIsolation: true,
           },
         },
       },

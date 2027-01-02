@@ -15,7 +15,6 @@ export class AddonFolderService {
     private readonly fileSystem: FileSystemService,
   ) {}
 
-  /** Same rule as the renderer's WarcraftService.getAddonFolderPath */
   public getAddonFolderPath(installation: WowInstallation): string {
     return path.join(path.dirname(installation.location), WOW_INTERFACE_FOLDER_NAME, WOW_ADDON_FOLDER_NAME);
   }

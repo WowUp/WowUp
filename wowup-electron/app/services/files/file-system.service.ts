@@ -5,15 +5,13 @@ import globrex = require("globrex");
 import { firstValueFrom, from, mergeMap, toArray } from "rxjs";
 import type { FsStats } from "wowup-lib-core";
 
-import type { FsDirent } from "../../../src/common/models/ipc-events";
-
 export interface FileSystemLogger {
   error: (...args: unknown[]) => void;
 }
 
 const STAT_CONCURRENCY = 3;
 
-/** The directory listing and stat calls the renderer asks main for, plus main's own addon folder listing */
+/** Directory listing and stat calls */
 export class FileSystemService {
   public constructor(private readonly _log: FileSystemLogger) {}
 
@@ -74,20 +72,6 @@ export class FileSystemService {
       byPath[filePath] = stats;
     }
     return byPath;
-  }
-
-  /** Entries directly in `dirPath` whose name matches the glob `filter` */
-  public async listEntries(dirPath: string, filter: string): Promise<FsDirent[]> {
-    return (await this.readMatching(dirPath, filter)).map((entry) => ({
-      isBlockDevice: entry.isBlockDevice(),
-      isCharacterDevice: entry.isCharacterDevice(),
-      isDirectory: entry.isDirectory(),
-      isFIFO: entry.isFIFO(),
-      isFile: entry.isFile(),
-      isSocket: entry.isSocket(),
-      isSymbolicLink: entry.isSymbolicLink(),
-      name: entry.name,
-    }));
   }
 
   /** Names directly in `dirPath` matching the glob `filter`; none if the folder isn't there */

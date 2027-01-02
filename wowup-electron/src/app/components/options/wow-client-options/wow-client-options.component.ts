@@ -1,4 +1,3 @@
-import { dirname } from "path";
 import { BehaviorSubject, from, Observable, of, Subscription } from "rxjs";
 import { filter, map, switchMap } from "rxjs/operators";
 
@@ -8,7 +7,6 @@ import { MatSelectChange } from "@angular/material/select";
 import { MatSlideToggleChange } from "@angular/material/slide-toggle";
 import { TranslateService } from "@ngx-translate/core";
 
-import { ElectronService } from "../../../services";
 import { SessionService } from "../../../services/session/session.service";
 import { WarcraftInstallationService } from "../../../services/warcraft/warcraft-installation.service";
 import { WarcraftService } from "../../../services/warcraft/warcraft.service";
@@ -95,7 +93,6 @@ export class WowClientOptionsComponent implements OnInit, OnDestroy {
     private _warcraftInstallationService: WarcraftInstallationService,
     private _warcraftService: WarcraftService,
     private _sessionService: SessionService,
-    private _electronService: ElectronService,
   ) {
     this.addonChannelInfos = this.getAddonChannelInfos();
     this.installationCount$ = this._warcraftInstallationService.wowInstallations$.pipe(map((i) => i.length));
@@ -158,7 +155,7 @@ export class WowClientOptionsComponent implements OnInit, OnDestroy {
 
   public async onClickOpenFolder(): Promise<void> {
     try {
-      await this._electronService.showItemInFolder(dirname(this.installation.location));
+      await this._warcraftInstallationService.showFolder(this.installationId);
     } catch (e) {
       console.error(e);
     }

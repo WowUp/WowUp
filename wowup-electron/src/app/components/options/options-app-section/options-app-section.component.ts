@@ -1,7 +1,7 @@
-import { BehaviorSubject, firstValueFrom, from, of } from "rxjs";
+import { BehaviorSubject, firstValueFrom, from, of, Subscription } from "rxjs";
 import { catchError, map, switchMap } from "rxjs/operators";
 
-import { ChangeDetectorRef, Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnDestroy, OnInit } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSelectChange } from "@angular/material/select";
 import { MatSlideToggleChange } from "@angular/material/slide-toggle";
@@ -45,7 +45,8 @@ interface ReleaseChannelViewModel {
   templateUrl: "./options-app-section.component.html",
   styleUrls: ["./options-app-section.component.scss"],
 })
-export class OptionsAppSectionComponent implements OnInit {
+export class OptionsAppSectionComponent implements OnInit, OnDestroy {
+  private readonly _ipcListeners = new Subscription();
   public readonly wowupProtocolName = APP_PROTOCOL_NAME;
   public readonly curseProtocolName = CURSE_PROTOCOL_NAME;
 
@@ -253,11 +254,17 @@ export class OptionsAppSectionComponent implements OnInit {
       .catch((e) => console.error(e));
   }
 
+  public ngOnDestroy(): void {
+    this._ipcListeners.unsubscribe();
+  }
+
   private async initScale() {
     await this.updateScale();
-    this.electronService.onRendererEvent("zoom-changed", () => {
-      this.updateScale().catch((e) => console.error(e));
-    });
+    this._ipcListeners.add(
+      this.electronService.on("zoom-changed", () => {
+        this.updateScale().catch((e) => console.error(e));
+      }),
+    );
   }
 
   public onEnableSystemNotifications = (evt: MatSlideToggleChange): void => {

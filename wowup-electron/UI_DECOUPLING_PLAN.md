@@ -239,6 +239,235 @@ Done in three steps, each shippable on its own.
 - Still registered outside a controller: the store channels (`app/stores.ts`), the updater
   (`app/app-updater.ts`), the wago token listener (`app/wago-handler.ts`) and the wago cmp
   close event.
-- Not in any phase yet: the renderer still imports Node (`fs`, `path`, …) directly because
-  `nodeIntegration` is on, and sync orchestration still runs there (see Phase 5b step 3).
-  Both have to move before the UI can be swapped.
+- The renderer's remaining Node use (`path`, `process`, preload globals) is Phase 8.
+
+## Phase 7 — Sync Orchestration ✅ done (Step 3 follow-ups optional)
+
+Goal: one main call syncs every installation, the same way scan and install already are one
+call each. Today the renderer drives it from `AddonService` (`addon.service.ts`):
+
+- `syncAllClients` gets the installations, then runs `syncBatchProviders` and
+  `syncStandardProviders`, toggling `syncing$` around both and emitting
+  `addonAction$ { type: "sync" }` at the end.
+- `syncBatchProviders`: for each enabled provider with `canBatchFetch`, read all its stored addons
+  (`getAllForProviderAsync`), drop ignored ones, call `getAllBatch` once across all installations
+  through the `RemoteAddonProvider` stand-in, then call `applySync` per installation for the
+  errors and again for the results.
+- `syncStandardProviders`: for each enabled provider without batch fetch, per installation, read
+  that installation's non-ignored addons, call `getAll` with the provider's external ids, and
+  `applySync` the answer. A throw becomes an `AddonSyncError` on `syncError$`. Afterwards it
+  recomputes `anyUpdatesAvailable$`.
+- `applySyncResults` turns the provider's errors into `AddonSyncFailure`s, calls
+  `IPC_ADDON_SYNC_APPLY`, copies the result back onto the passed-in addons, and emits an
+  `AddonSyncError` for each failure (named by `failureAddonNames`) and each `noFileAddons` entry.
+- Callers: `AppComponent.onAutoUpdateInterval` (timer, then `processAutoUpdates`) and
+  `MyAddonsComponent.onRefresh`. `syncClient` is only used by specs. Nothing stops the timer and a
+  manual refresh from syncing at the same time.
+
+So every provider call already runs in main; what is left is the loop, the storage reads it does
+through the renderer's `AddonStorageService`, and the ~2 round trips per provider and
+installation it costs.
+
+### Step 1 — `AddonSyncService.syncAll` in main
+
+Step 1 ✅ (main side only; the renderer doesn't call it until Step 2)
+
+- [x] Added `syncAll()` to `AddonSyncService` (`app/services/addons/`): installations via
+      `getInstallations`, addons via `AddonRepository`, providers via `getEnabledProviders()`
+      split on `canBatchFetch` (the same user provider state the renderer factory applies).
+      Batch first, then standard, each answer applied with `applySync` as before. A failing
+      standard provider is reported per installation and the rest still run; a failing batch
+      request is only logged, as the renderer did. Standard providers still hand `applySync`
+      every non-ignored addon of the installation, as the renderer did.
+- [x] A call while a sync runs shares it (`_activeSync`), which fixes the timer/refresh overlap
+      once the renderer uses it.
+- [x] Reported through `AddonSyncEvent` (`src/common/models/addon-scan.ts`): `start`,
+      `syncError` (`AddonSyncErrorEvent`: `providerName`, `installationId?`, `addonName?`,
+      `error?` serialized with `serializeProviderError`; no `error` means the provider returned
+      no file) and `complete`, sent on `IPC_ADDON_SYNC_EVENT` from `registerControllers`.
+- [x] `IPC_ADDON_SYNC_ALL` on `AddonSyncController`; resolves when the sync is done.
+- [x] Specs in `addon-sync.service.spec.ts` (`syncAll`): standard per installation, batch once
+      across installations, batch before standard, ignored addons and disabled providers
+      skipped, a provider throwing, batch failure only logged, no-file addons reported,
+      concurrent calls share one run, a later call starts a new run, uninitialized providers.
+
+### Step 2 — renderer becomes a thin caller
+
+Step 2 ✅
+
+- [x] `AddonSyncApiService`: `syncAll()` and `onSyncEvent(listener)`.
+- [x] `AddonService.syncAllClients` calls `syncAll()`. It still sets `syncing$` itself around the
+      call and, once it resolves, emits `addonAction$ { type: "sync" }` and recomputes
+      `anyUpdatesAvailable$`: the call resolves when the shared sync ends, so every caller gets
+      the same ordering as before. The `onSyncEvent` handler only turns `syncError` into an
+      `AddonSyncError` on `syncError$` (installation name from `WarcraftInstallationService`,
+      inner error via `reviveProviderError`); `start` / `complete` are unused for now. Public
+      signatures are unchanged, so no component changed.
+- [x] Deleted `syncClient`, `syncBatchProviders`, `syncStandardProviders`, `syncProviderAddons`,
+      `applySyncResults`, `getExternalIds`, `getExternalIdsForProvider`, and the factory's
+      `getBatchAddonProviders` / `getStandardAddonProviders`. Their specs are replaced by the
+      main-side `syncAll` specs; `addon.service.spec.ts` now covers the call and the events.
+- [x] Dropped `IPC_ADDON_SYNC_APPLY` and `AddonSyncApiService.applySync`; the installer calls
+      `syncService.applySync` directly.
+- [x] Checked in the wago dev build (12 installations, real data), driven over CDP:
+      Check Updates makes one `addons-sync-all` call, `start` → `complete` in ~240 ms, the
+      button re-enables and the update count holds; a click plus two more calls at once give
+      one run (3 invokes, 1 `start`, 1 `complete`); `syncError$` gets an `AddonSyncError` per
+      failure with the installation's display name and the inner error rebuilt
+      (`SourceRemovedAddonError`), `syncing$` goes false → true → false, no toast (as before,
+      only GitHub errors toast); no `sync failed` in `main.log`. Not exercised live: a provider
+      offline and ignored addons (covered by the `syncAll` specs).
+- [x] Fixed a noise source seen while checking (it was the same before this phase): every sync
+      reported ~31 `missing-on-provider` errors with no addon name from WowUpHub's batch answer.
+      The batch sends every installation's ids, and the hub flags, per installation, each id it
+      has no result for, including ids that installation doesn't have. `syncBatchProvider` now
+      keeps only an installation's errors about its own addons, plus errors that name no addon,
+      so a real missing addon is still flagged and reported.
+
+### Step 3 — optional follow-ups
+
+- [ ] Move "any updates available" into main (a query over `AddonRepository`) so the renderer
+      only listens; today `areAnyAddonsAvailableForUpdate` runs in the renderer after every
+      install, remove, scan and sync.
+- [ ] Consider moving `processAutoUpdates` behind the same call (sync then auto-update in main),
+      leaving the timer and notifications in `AppComponent`.
+
+Done when: a sync is one `IPC_ADDON_SYNC_ALL` call, the renderer holds no provider loop, and the
+sync-error toasts, busy spinner and update badge behave as before (check manually: refresh with a
+provider offline, an ignored addon, and the timer firing during a manual refresh).
+
+## Phase 8 — Renderer Off Node (`contextIsolation` on) 🟡 done apart from Step 3's last checks
+
+Goal: the renderer runs with `nodeIntegration: false` / `contextIsolation: true`, and everything it
+needs from Electron or Node comes through one typed object the preload exposes with
+`contextBridge`. After this the UI is an ordinary web page that talks to main over a bridge, which
+is the precondition for swapping it.
+
+Audit (renderer code under `src/`, specs excluded):
+
+- Already bridged: every ipc call and listener goes through `window.wowup` (`app/preload.ts`):
+  `rendererInvoke`, `rendererSend`, `rendererOn` / `onceRendererEvent` / `rendererOff`,
+  `openExternal`, `openPath`. `ElectronService` and the `src/app/services/api/` wrappers sit on top.
+- `path` (Node) in 9 files:
+  - `wtf.service.ts`: about 20 joins and basenames for the WTF explorer and backups.
+  - `wowup-addon.service.ts`: writes the `wowup_data_addon` files.
+  - `wowup.service.ts`: the downloads, updater and `wtf_backups` folders, built from
+    `window.userDataPath`.
+  - `warcraft.service.ts`: `getAddonFolderPath`, which main already has in `AddonFolderService`.
+  - `warcraft-installation.service.ts`: the executable path.
+  - `addon.service.ts`: `installUnzippedDirectory` and `getFullInstallPath`.
+  - `my-addons.component.ts`: `onShowFolder`.
+  - `wow-client-options.component.ts`: `dirname` for "show in folder".
+  - `src/common/warcraft/index.ts`: `normalizeInstallationPath`. This file is shared with main.
+- `crypto`: only `getSha1Hash` in `string.utils.ts`, which nothing calls.
+- `process` (Node global) in `ElectronService`: `isWin`, `isMac`, `isLinux`, `platform`, `isArm64`,
+  `isPortable` (`PORTABLE_EXECUTABLE_DIR`), and `isElectron` (`window.process.type`).
+- Preload globals that cannot cross `contextBridge` as they are:
+  - `window.libs.handlebars`: compiles the data-addon templates in `wowup-addon.service.ts`.
+  - `window.libs.autoLaunch`: a class the renderer `new`s for Linux start-with-system in
+    `wowup.service.ts`.
+  - `window.log`: the `electron-log/renderer` object, used by `src/main.ts`.
+- Listener removal breaks under `contextBridge`. `rendererOff(channel, listener)` relies on the
+  function the renderer passed being the one `ipcRenderer.on` got. Across the bridge each call
+  gets a new proxy, so `off` silently removes nothing. Users: `app.component.ts` (zoom menu),
+  `webview.component.ts`, both API services, and `ElectronService.off`. Listeners also receive
+  the `IpcRendererEvent`. They should not, because its `sender` does not belong in the page.
+- `electron` imports in `src/` are type-only (`IpcRendererEvent`, `OpenDialogOptions`, …) and are
+  erased at build time. `minimist` and `protobufjs` are plain JS and fine in a web page.
+- Build and tests: `angular.webpack.js` sets `target = "electron-renderer"`, so a Node import
+  builds today. Karma runs the specs in Electron (`AngularElectron` launcher). Specs mock
+  `window.wowup` in `tests/test-helpers.ts`.
+
+Out of scope: `webSecurity: false`, `sandbox` and a channel allowlist in the preload are left for
+later.
+
+### Step 1 — no Node and no paths in renderer code (the switches stay as they are)
+
+Step 1 ✅ (`nodeIntegration` is still on; nothing in `src/` needs it now)
+
+Rule: the UI deals in ids and names. A path is something it may show or hand back untouched (a picked
+`Wow.exe`, a notification icon); joining, splitting, comparing and opening paths is main's job. A first
+version gave the renderer its own path helper instead (`src/common/paths.ts`); that is gone.
+
+- [x] WTF explorer and backups: `WtfService` (`app/services/wtf/`) behind `WtfController`, addressed by
+      installation id and backup file name; backup progress goes out on `IPC_WTF_BACKUP_PROGRESS`. The
+      components call `WtfApiService`.
+- [x] `wowup_data_addon`: `WowUpDataAddonService` (`app/services/addons/`) writes it by itself after a
+      sync, an install or a removal. The renderer has no part in it; `WowUpAddonService` is gone.
+- [x] Installation discovery: `InstallationDiscoveryService` (`app/services/warcraft/`) reads Battle.net's
+      product.db, adds missing clients and records game versions. The renderer asks for an import or a
+      refresh and puts translated names on the answer.
+- [x] AddOns folders: `InstalledAddonsService` lists addons and their tocs by installation id (the
+      explorer, `backfillAddon`) and opens an addon's folder, bare folder names only.
+- [x] Opening folders: `IPC_SHOW_APP_FOLDER` takes `"logs"` or `"config"`, and
+      `IPC_WARCRAFT_INSTALLATIONS_SHOW_FOLDER` an installation id.
+- [x] The downloads folder is created and emptied by main, once per app start
+      (`app/services/download/downloads-folder.ts`). The renderer did it on every page load.
+- [x] Linux start-with-system moved into main's `set-login-item-settings` handler
+      (`app/services/login-item.ts`). The renderer sends the same settings on every platform.
+- [x] Removed: the generic fs channels and `FileSystemController`, `show-directory`,
+      `show-item-in-folder`, the toc channels, `window.libs`, `window.userDataPath`, `window.logPath`,
+      `window.wowup.openPath`. `FileService` only resolves notification icons.
+- [x] `ElectronService`: platform from `window.platform`, portable from the new `window.isPortable`,
+      `isElectron` checks for `window.wowup`.
+- [x] Guard in `.eslintrc.js`: `@typescript-eslint/no-restricted-imports` over `src/**` (specs and
+      `src/app/tests` excepted) for Node built-ins and `node:*`; `electron` allows only `import type`.
+- [x] Checked in the wago dev build on a throwaway profile and a fake client: import with game version,
+      addon and toc lookups, backfill, data addon after a refresh, backup, restore and delete, opening the
+      logs and an addon folder, downloads cleanup. Not checked live: Linux autostart, macOS, the
+      Overwolf flavor.
+
+### Step 2 — a bridge that survives `contextIsolation`
+
+Step 2 ✅ (the switches are still as they were)
+
+- [x] `app/ipc-bridge.ts`: `rendererOn` and `rendererOnce` drop the ipc event and return the unsubscribe.
+      `rendererOff` and the duplicate `onRendererEvent` are gone.
+- [x] `ElectronService.on` returns the unsubscribe and replaces `off` and `onRendererEvent`; every caller
+      uses it. The titlebar's fullscreen listeners and the options page's zoom listener were never removed
+      before; now they are.
+- [x] `app/preload.ts` builds one `PreloadGlobals` object and exposes it with `contextBridge` when
+      `process.contextIsolated` is set, else by assigning to `window` (`contextBridge` throws without
+      isolation). `log` is four plain functions. The `window.opener === null` guard stays.
+- [x] `src/app/utils/log.utils.ts`: the page's `console` overrides send an error as its stack, and fall back
+      to text for values the bridge can't copy, so logging can't throw.
+- [x] `src/common/wowup.d.ts` types the bridge without `electron`; the stale channel unions are deleted.
+- [x] `win-ca` is gone from the preload: it only patches Node's TLS, and all HTTP runs in main, which
+      loads it itself.
+- [x] Checked in the wago dev build, as is and with Step 3's settings applied temporarily (see there): sync
+      events, unsubscribing one of two listeners, once, window events, a rejected invoke, and logs reaching
+      main with stacks.
+
+### Step 3 — flip the switches
+
+Step 3 ✅ apart from the checks left at the end
+
+- [x] `app/main.ts`: `nodeIntegration: false`, `contextIsolation: true`, `sandbox: false` for the main window.
+      Without the last one Electron sandboxes the window and the preload can't load `electron-log`.
+      The preload's fallback for a window without isolation is gone.
+- [x] `angular.webpack.js`: `target = "web"`, so a Node import fails the build instead of shipping. The
+      target is also part of Angular's cache name: a cache from the old target resolves `uuid` to its Node
+      entry and fails the build on `node:crypto`.
+- [x] Specs run without Node too (`src/karma.conf.js`, still in Electron). `locales.spec.ts` imports the
+      locale files instead of reading them. An error Node mode had hidden showed a mock without
+      `bundleUpdate$` in `app.component.spec.ts`.
+- [x] Checked in both flavors' dev builds on throwaway profiles and a fake client: startup, scan, sync,
+      install with progress, remove, WTF backup and restore, zoom, deep links, every
+      options section (Overwolf), the wago ads view and the Overwolf `owadview`. A production wago build
+      loading from disk: startup, sync events, renderer logs reaching main with stacks.
+- [x] Update prompts, in a production wago build with the updater events fired from main: the footer states
+      and progress, the install prompt (can't be dismissed, calls `quitAndInstall`), the unsupported-OS
+      message, and the bundle prompt: later, asked again after a reload, overdue, revoked, and a real restart
+      into a new process. The download and the installer itself weren't run.
+- [x] Start minimized (`--hidden`) in both flavors' production builds on Windows: no window shows, syncs still
+      run, and the tray icon or a second launch brings the window up.
+- [x] Consent, in the same builds. First-run dialog: declining is saved. Wago window: runs before the ad
+      loads, shows as a modal once the consent tool is up, closes when its page asks, and opens again from
+      the options. Overwolf window: opens from the first-run dialog and the options page (with
+      `isCMPRequired` forced on). The consent forms themselves weren't filled in: this region gets none
+      from wago.
+- [ ] Not checked: macOS, Linux (start with system), the native zoom menu, a consent form in a GDPR region.
+
+Done when: the main window runs with `nodeIntegration: false` / `contextIsolation: true`, the
+renderer builds as `target: "web"`, lint blocks Node imports in `src/app`, and the manual check
+passes in both flavors.

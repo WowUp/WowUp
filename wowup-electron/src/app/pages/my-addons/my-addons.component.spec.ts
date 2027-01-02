@@ -18,7 +18,6 @@ import { AddonService, DependencyInstallEvent, DependencyInstallState } from "..
 import { SessionService } from "../../services/session/session.service";
 import { WarcraftService } from "../../services/warcraft/warcraft.service";
 import { UpdateCompatibilityService } from "../../services/addons/update-compatibility.service";
-import { WowUpAddonService } from "../../services/wowup/wowup-addon.service";
 import { WowUpService } from "../../services/wowup/wowup.service";
 import { MyAddonsComponent } from "./my-addons.component";
 import { WarcraftInstallationService } from "../../services/warcraft/warcraft-installation.service";
@@ -46,7 +45,6 @@ describe("MyAddonsComponent", () => {
   let fixture: ComponentFixture<MyAddonsComponent>;
   let electronServiceSpy: any;
   let wowUpServiceSpy: any;
-  let wowUpAddonServiceSpy: any;
   let sessionServiceSpy: any;
   let addonServiceSpy: any;
   let warcraftServiceSpy: any;
@@ -62,9 +60,6 @@ describe("MyAddonsComponent", () => {
     addonUiService = jasmine.createSpyObj("AddonUiService", [""], {});
     addonProviderService = jasmine.createSpyObj("AddonProviderFactory", [""], {});
 
-    wowUpAddonServiceSpy = jasmine.createSpyObj("WowUpAddonService", ["updateForClientType"], {
-      persistUpdateInformationToWowUpAddon: () => {},
-    });
     addonInstalledSrc = new Subject<AddonUpdateEvent>();
     dependencyInstallSrc = new Subject<DependencyInstallEvent>();
     addonServiceSpy = jasmine.createSpyObj(
@@ -153,7 +148,6 @@ describe("MyAddonsComponent", () => {
           { provide: AddonService, useValue: addonServiceSpy },
           { provide: UpdateCompatibilityService, useValue: updateCompatibilityServiceSpy },
           { provide: WowUpService, useValue: wowUpServiceSpy },
-          { provide: WowUpAddonService, useValue: wowUpAddonServiceSpy },
           { provide: ElectronService, useValue: electronServiceSpy },
           { provide: SessionService, useValue: sessionServiceSpy },
           { provide: WarcraftService, useValue: warcraftServiceSpy },
